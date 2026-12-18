@@ -1,0 +1,4 @@
+name: "Aldhani CodeQL"
+paths-ignore:
+  # Live lab smoke harness — trusts private DRAPI certs only when insecureTls is set.
+  - "src/test/java/se/infoware/domino/aldhani/AldhaniSmoke.java"

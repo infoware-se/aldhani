@@ -41,7 +41,7 @@ public final class AldhaniSmoke {
         String url = args.length > 0 ? args[0] : "https://dantooine.oninfoware.local/mcp";
         Path configFile = Path.of(args.length > 1 ? args[1] : "C:\\Domino\\Data\\aldhani.json");
         AldhaniConfig config = AldhaniConfig.load(configFile);
-        HttpClient http = client();
+        HttpClient http = client(config.insecureTls);
         expectStatus("GET", 405, send(http, url, "GET", null, null));
         assertDiscovery(http, url);
         Reply anonymous = send(http, url, "POST", initializeBody(), null);
@@ -541,8 +541,14 @@ public final class AldhaniSmoke {
         }
     }
 
-    private static HttpClient client() {
+    private static HttpClient client(boolean insecureTls) {
         try {
+            HttpClient.Builder builder = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10));
+            if (!insecureTls) {
+                return builder.build();
+            }
+            // Lab-only: aldhani.json insecureTls trusts DRAPI's private certificate.
+            // codeql[java/insecure-trustmanager]
             TrustManager trustAll = new X509TrustManager() {
                 public void checkClientTrusted(X509Certificate[] chain, String authType) {
                 }
@@ -558,11 +564,7 @@ public final class AldhaniSmoke {
             context.init(null, new TrustManager[] {trustAll}, new SecureRandom());
             SSLParameters parameters = new SSLParameters();
             parameters.setEndpointIdentificationAlgorithm("");
-            return HttpClient.newBuilder()
-                    .connectTimeout(Duration.ofSeconds(10))
-                    .sslContext(context)
-                    .sslParameters(parameters)
-                    .build();
+            return builder.sslContext(context).sslParameters(parameters).build();
         } catch (Exception ex) {
             throw new IllegalStateException("Could not build TLS context", ex);
         }

@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 final class McpProtocol {
-    static final String VERSION = "0.1.22";
+    static final String VERSION = "0.1.23";
     private static final String LATEST_PROTOCOL = "2025-11-25";
     private static final Set<String> PROTOCOL_VERSIONS = Set.of(
             "2024-11-05",
@@ -676,7 +676,7 @@ final class McpProtocol {
                     Map.of(
                             "name", prop("string", "ACL entry name (for example -Default- or a person/group)."),
                             "level", prop("string", "Access level (noaccess, depositor, reader, author, editor, designer, manager)."),
-                            "flags", prop("array", "Optional ACL flags (person, group, server, â€¦)."),
+                            "flags", prop("array", "Optional ACL flags (person, group, server, …)."),
                             "roles", prop("array", "Optional role names already on the ACL."),
                             "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
                     List.of("name", "level"),
