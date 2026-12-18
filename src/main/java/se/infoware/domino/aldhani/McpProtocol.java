@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 final class McpProtocol {
-    static final String VERSION = "0.1.21";
+    static final String VERSION = "0.1.22";
     private static final String LATEST_PROTOCOL = "2025-11-25";
     private static final Set<String> PROTOCOL_VERSIONS = Set.of(
             "2024-11-05",
@@ -388,6 +388,21 @@ final class McpProtocol {
                 List.of("type", "name"),
                 read));
         definitions.add(tool(
+                "list_acl_entries",
+                "Lists structured ACL entries (name, level, flags, roles) without DXL. "
+                        + "Prefer this before get_design type=acl when inspecting access.",
+                Map.of(
+                        "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                List.of(),
+                read));
+        definitions.add(tool(
+                "list_acl_roles",
+                "Lists ACL role names without DXL.",
+                Map.of(
+                        "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                List.of(),
+                read));
+        definitions.add(tool(
                 "get_design_summary",
                 "Compact inventory for one design note: aliases, kind, comment, agent trigger/schedule, "
                         + "field or column counts, view forms. DXL omitted unless includeDxl is true. "
@@ -652,6 +667,48 @@ final class McpProtocol {
                     List.of("elements"),
                     read));
         }
+        if (tools.aclWritesEnabled()) {
+            definitions.add(tool(
+                    "set_acl_entry",
+                    "Creates or replaces one ACL entry via Kyber PUT /acl/entries/{name}. "
+                            + "Requires allowAclWrite. Roles must already exist. "
+                            + "Bulk ACL DXL replace remains unavailable.",
+                    Map.of(
+                            "name", prop("string", "ACL entry name (for example -Default- or a person/group)."),
+                            "level", prop("string", "Access level (noaccess, depositor, reader, author, editor, designer, manager)."),
+                            "flags", prop("array", "Optional ACL flags (person, group, server, …)."),
+                            "roles", prop("array", "Optional role names already on the ACL."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of("name", "level"),
+                    hints(false, false, true)));
+            definitions.add(tool(
+                    "delete_acl_entry",
+                    "Deletes one ACL entry. Requires allowAclWrite. "
+                            + "Kyber refuses -Default- and LocalDomainServers.",
+                    Map.of(
+                            "name", prop("string", "ACL entry name."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of("name"),
+                    hints(false, true, true)));
+            definitions.add(tool(
+                    "create_acl_role",
+                    "Creates one ACL role (idempotent). Requires allowAclWrite. "
+                            + "Assign the role to entries with set_acl_entry.",
+                    Map.of(
+                            "name", prop("string", "Role name."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of("name"),
+                    hints(false, false, true)));
+            definitions.add(tool(
+                    "delete_acl_role",
+                    "Deletes one ACL role. Requires allowAclWrite. "
+                            + "Kyber refuses when any entry still assigns the role.",
+                    Map.of(
+                            "name", prop("string", "Role name."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of("name"),
+                    hints(false, true, true)));
+        }
         return definitions;
     }
 
@@ -691,12 +748,14 @@ final class McpProtocol {
             case "validate_design" -> validateSchema();
             case "list_design", "get_design", "export_design", "get_content", "preview_starter",
                     "list_fields", "list_columns", "get_design_summary", "diff_design",
-                    "list_agents_schedule", "compare_inventories" ->
+                    "list_agents_schedule", "compare_inventories", "list_acl_entries",
+                    "list_acl_roles" ->
                     designObjectSchema();
             case "list_templates", "create_database", "create_database_from_template",
                     "set_db_title", "set_kyber_enabled", "recompile_lotusscript", "inherit_design",
                     "create_design", "update_design", "patch_design", "copy_design", "rename_design",
-                    "update_content", "import_design_element", "delete_design" ->
+                    "update_content", "import_design_element", "delete_design",
+                    "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role" ->
                     objectSchema();
             default -> null;
         };
@@ -858,18 +917,24 @@ final class McpProtocol {
                 + "repo_status reports synced trees under repoRoot. "
                 + "When repoRoot is set, a design write or delete refreshes that NSF in the repository, and sync_repo refreshes every NSF in repoNsf. "
                 + "debug_kyber shows the last Kyber path and HTTP status without tokens. "
-                + "Database delete, a full design import, and an ACL replacement are not tools. "
+                + "Database delete, a full design import, and a bulk ACL DXL replacement are not tools. "
+                + "list_acl_entries and list_acl_roles read structured ACL without DXL. "
                 + "Prompts review_design and explain_design say how to read one element. "
                 + "Send the caller token as Authorization: Aldhani or X-Aldhani-Token "
                 + "(OAuth access tokens use the same headers; Domino may swallow Authorization: Bearer). ";
         if (tools.writesEnabled()) {
-            return text + "create_database and create_database_from_template create a missing allowlisted NSF. "
+            String writes = text + "create_database and create_database_from_template create a missing allowlisted NSF. "
                     + "set_db_title and set_kyber_enabled change database metadata. "
                     + "create_design (optional template), update_design, import_design_element (upsert), patch_design, "
                     + "copy_design, rename_design, update_content, recompile_lotusscript, inherit_design, "
                     + "and delete_design change design. "
                     + "Residual notes use type designnote. "
-                    + "validate_design writes nothing. acl cannot be replaced or deleted.";
+                    + "validate_design writes nothing. Bulk ACL DXL replace remains unavailable.";
+            if (tools.aclWritesEnabled()) {
+                return writes + " set_acl_entry, delete_acl_entry, create_acl_role, and delete_acl_role "
+                        + "change ACL entries/roles when allowAclWrite is true.";
+            }
+            return writes + " ACL entry/role writes stay off until allowAclWrite is true.";
         }
         return text + "Writes are off.";
     }

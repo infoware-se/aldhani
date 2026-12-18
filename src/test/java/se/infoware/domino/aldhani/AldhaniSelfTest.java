@@ -17,6 +17,7 @@ public final class AldhaniSelfTest {
         keepsAShortListAndAWholeElement();
         writesStayOffUntilAsked();
         writesThroughKyberWhenAllowed();
+        gatesAclWritesUntilAsked();
         wrapsKyberHelpers();
         grantsWritesPerNsf();
         namesAllowlistedPathsWhenNsfIsMissing();
@@ -104,6 +105,10 @@ public final class AldhaniSelfTest {
         expect("/api/kyber-v1/pages?nsfPath=aldhanitest.nsf", calls.get(calls.size() - 1));
         expect(false, tools.call("get_design", Map.of("type", "acl")).error());
         expect("/api/kyber-v1/acl?nsfPath=aldhanitest.nsf", calls.get(calls.size() - 1));
+        expect(false, tools.call("list_acl_entries", Map.of()).error());
+        expect("/api/kyber-v1/acl/entries?nsfPath=aldhanitest.nsf", calls.get(calls.size() - 1));
+        expect(false, tools.call("list_acl_roles", Map.of()).error());
+        expect("/api/kyber-v1/acl/roles?nsfPath=aldhanitest.nsf", calls.get(calls.size() - 1));
         expect(true, tools.call("get_design", Map.of("type", "acl", "name", "Main")).error());
         int before = calls.size();
         expect(true, tools.call("list_design", Map.of("type", "defaults")).error());
@@ -157,7 +162,8 @@ public final class AldhaniSelfTest {
         RecordingKyber kyber = new RecordingKyber();
         DesignTools tools = new DesignTools(sample(), kyber);
         expect(false, tools.writesEnabled());
-        expect(19, tools.names().size());
+        expect(false, tools.aclWritesEnabled());
+        expect(21, tools.names().size());
         DesignTools.ToolResult refused = tools.call("create_design", Map.of("type", "form", "name", "Main"));
         expect(true, refused.error());
         expect(0, kyber.calls.size());
@@ -165,7 +171,7 @@ public final class AldhaniSelfTest {
         McpProtocol.HttpReply listed = protocol.handle("""
                 {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
         List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
-        expect(19, definitions.size());
+        expect(21, definitions.size());
         expect(Boolean.TRUE, Json.object(Json.object(definitions.get(1)).get("annotations")).get("readOnlyHint"));
         McpProtocol.HttpReply call = protocol.handle("""
                 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_design","arguments":{"type":"form","name":"Main"}}}""");
@@ -178,7 +184,8 @@ public final class AldhaniSelfTest {
         kyber.reply = "{\"ok\":true}";
         DesignTools tools = new DesignTools(writable(), kyber);
         expect(true, tools.writesEnabled());
-        expect(34, tools.names().size());
+        expect(false, tools.aclWritesEnabled());
+        expect(36, tools.names().size());
 
         expect(false, tools.call("create_design", Map.of("type", "form", "name", "Main")).error());
         expect("POST /api/kyber-v1/forms?nsfPath=aldhanitest.nsf&name=Main", kyber.calls.get(kyber.calls.size() - 1));
@@ -224,11 +231,81 @@ public final class AldhaniSelfTest {
         McpProtocol.HttpReply listed = protocol.handle("""
                 {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
         List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
-        expect(34, definitions.size());
-        Map<String, Object> delete = Json.object(definitions.get(32));
-        expect("delete_design", delete.get("name"));
+        expect(36, definitions.size());
+        Map<String, Object> delete = null;
+        Map<String, Object> validate = null;
+        for (Object raw : definitions) {
+            Map<String, Object> tool = Json.object(raw);
+            if ("delete_design".equals(tool.get("name"))) {
+                delete = tool;
+            }
+            if ("validate_design".equals(tool.get("name"))) {
+                validate = tool;
+            }
+        }
+        expect(true, delete != null);
         expect(Boolean.TRUE, Json.object(delete.get("annotations")).get("destructiveHint"));
-        expect(Boolean.TRUE, Json.object(Json.object(definitions.get(33)).get("annotations")).get("readOnlyHint"));
+        expect(true, validate != null);
+        expect(Boolean.TRUE, Json.object(validate.get("annotations")).get("readOnlyHint"));
+        expect(true, tools.call("set_acl_entry", Map.of("name", "Alice", "level", "reader")).error());
+        expect(0L, kyber.calls.stream().filter(call -> call.contains("/acl/")).count());
+    }
+
+    private static void gatesAclWritesUntilAsked() {
+        RecordingKyber kyber = new RecordingKyber();
+        kyber.reply = "{\"ok\":true}";
+        DesignTools tools = new DesignTools(AldhaniConfig.parse("""
+                {
+                  "kyberBaseUrl": "https://domino.example",
+                  "kyberUser": "reader",
+                  "kyberPassword": "secret",
+                  "bearerToken": "token",
+                  "allowedNsf": ["aldhanitest.nsf"],
+                  "allowWrite": true,
+                  "allowAclWrite": true
+                }"""), kyber);
+        expect(true, tools.aclWritesEnabled());
+        expect(40, tools.names().size());
+
+        expect(false, tools.call("set_acl_entry", Map.of(
+                "name", "Alice", "level", "editor", "flags", List.of("person"), "roles", List.of("[App]"))).error());
+        expect("PUT /api/kyber-v1/acl/entries/Alice?nsfPath=aldhanitest.nsf",
+                kyber.calls.get(kyber.calls.size() - 1));
+        expect(true, kyber.body.contains("\"level\":\"editor\""));
+        expect("application/json; charset=utf-8", kyber.contentType);
+
+        expect(false, tools.call("create_acl_role", Map.of("name", "[App]")).error());
+        expect("PUT /api/kyber-v1/acl/roles/%5BApp%5D?nsfPath=aldhanitest.nsf",
+                kyber.calls.get(kyber.calls.size() - 1));
+
+        expect(false, tools.call("delete_acl_entry", Map.of("name", "Alice")).error());
+        expect("DELETE /api/kyber-v1/acl/entries/Alice?nsfPath=aldhanitest.nsf",
+                kyber.calls.get(kyber.calls.size() - 1));
+
+        expect(false, tools.call("delete_acl_role", Map.of("name", "[App]")).error());
+        expect("DELETE /api/kyber-v1/acl/roles/%5BApp%5D?nsfPath=aldhanitest.nsf",
+                kyber.calls.get(kyber.calls.size() - 1));
+
+        try {
+            AldhaniConfig.parse("""
+                    {
+                      "kyberBaseUrl": "https://domino.example",
+                      "kyberUser": "reader",
+                      "kyberPassword": "secret",
+                      "bearerToken": "token",
+                      "allowedNsf": ["aldhanitest.nsf"],
+                      "allowAclWrite": true
+                    }""");
+            throw new AssertionError("allowAclWrite without allowWrite");
+        } catch (IllegalArgumentException expected) {
+            expect(true, expected.getMessage().contains("allowAclWrite requires allowWrite"));
+        }
+
+        McpProtocol protocol = new McpProtocol(tools);
+        McpProtocol.HttpReply listed = protocol.handle("""
+                {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
+        List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
+        expect(40, definitions.size());
     }
 
     private static void wrapsKyberHelpers() {
