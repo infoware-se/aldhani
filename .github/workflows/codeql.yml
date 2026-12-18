@@ -21,6 +21,7 @@ jobs:
       - uses: github/codeql-action/init@v4
         with:
           languages: java
+          config-file: ./.github/codeql/codeql-config.yml
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
