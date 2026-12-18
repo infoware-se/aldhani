@@ -676,7 +676,7 @@ final class McpProtocol {
                     Map.of(
                             "name", prop("string", "ACL entry name (for example -Default- or a person/group)."),
                             "level", prop("string", "Access level (noaccess, depositor, reader, author, editor, designer, manager)."),
-                            "flags", prop("array", "Optional ACL flags (person, group, server, …)."),
+                            "flags", prop("array", "Optional ACL flags (person, group, server, â€¦)."),
                             "roles", prop("array", "Optional role names already on the ACL."),
                             "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
                     List.of("name", "level"),
