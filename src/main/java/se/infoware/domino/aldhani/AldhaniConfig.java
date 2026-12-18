@@ -18,6 +18,11 @@ final class AldhaniConfig {
     final List<String> allowedNsf;
     final boolean insecureTls;
     final boolean allowWrite;
+    /**
+     * Opt-in for ACL entry/role CRUD tools. Requires {@link #allowWrite}. Bulk {@code PUT /acl}
+     * remains refused regardless.
+     */
+    final boolean allowAclWrite;
     /** Null means every allowlisted NSF may be written when {@link #allowWrite} is true. */
     final List<String> writeNsf;
     final String publicBaseUrl;
@@ -33,6 +38,7 @@ final class AldhaniConfig {
             List<String> allowedNsf,
             boolean insecureTls,
             boolean allowWrite,
+            boolean allowAclWrite,
             List<String> writeNsf,
             String publicBaseUrl,
             String oauthSubject,
@@ -45,6 +51,7 @@ final class AldhaniConfig {
         this.allowedNsf = List.copyOf(allowedNsf);
         this.insecureTls = insecureTls;
         this.allowWrite = allowWrite;
+        this.allowAclWrite = allowAclWrite;
         this.writeNsf = writeNsf == null ? null : List.copyOf(writeNsf);
         this.publicBaseUrl = publicBaseUrl;
         this.oauthSubject = oauthSubject;
@@ -86,6 +93,10 @@ final class AldhaniConfig {
         Object tls = root.get("insecureTls");
         boolean insecure = Boolean.TRUE.equals(tls);
         boolean allowWrite = Boolean.TRUE.equals(root.get("allowWrite"));
+        boolean allowAclWrite = Boolean.TRUE.equals(root.get("allowAclWrite"));
+        if (allowAclWrite && !allowWrite) {
+            throw new IllegalArgumentException("allowAclWrite requires allowWrite");
+        }
         List<String> writeNsf = pathList(root, "writeNsf");
         AldhaniConfig config = new AldhaniConfig(
                 base,
@@ -95,6 +106,7 @@ final class AldhaniConfig {
                 paths,
                 insecure,
                 allowWrite,
+                allowAclWrite,
                 writeNsf,
                 optional(root, "publicBaseUrl"),
                 optional(root, "oauthSubject"),
@@ -156,6 +168,11 @@ final class AldhaniConfig {
             }
         }
         return false;
+    }
+
+    /** True when ACL entry/role tools may mutate this NSF ({@link #allowAclWrite} + {@link #writes}). */
+    boolean writesAcl(String path) {
+        return allowAclWrite && writes(path);
     }
 
     private static List<String> pathList(Map<String, Object> root, String key) {

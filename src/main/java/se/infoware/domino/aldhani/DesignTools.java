@@ -2,6 +2,7 @@ package se.infoware.domino.aldhani;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,18 +36,21 @@ final class DesignTools {
             "list_databases", "list_design", "get_design", "export_design", "inventory_design",
             "search_design", "list_templates", "preview_starter", "get_content",
             "list_fields", "list_columns", "get_design_summary", "diff_design", "list_agents_schedule",
-            "compare_inventories",
+            "compare_inventories", "list_acl_entries", "list_acl_roles",
             "repo_path", "repo_status", "sync_repo", "debug_kyber");
     private static final Set<String> WRITE_NAMES = Set.of(
             "list_databases", "list_design", "get_design", "export_design", "inventory_design",
             "search_design", "list_templates", "preview_starter", "get_content",
             "list_fields", "list_columns", "get_design_summary", "diff_design", "list_agents_schedule",
-            "compare_inventories",
+            "compare_inventories", "list_acl_entries", "list_acl_roles",
             "repo_path", "repo_status", "sync_repo", "debug_kyber",
             "create_database", "create_database_from_template", "set_db_title", "set_kyber_enabled",
             "create_design", "update_design", "patch_design",
             "copy_design", "rename_design", "update_content", "recompile_lotusscript",
             "inherit_design", "import_design_element", "delete_design", "validate_design");
+    /** Listed only when {@code allowWrite} and {@code allowAclWrite} are both true. */
+    private static final Set<String> ACL_WRITE_NAMES = Set.of(
+            "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role");
     private static final int SKIPPED_DETAIL_LIMIT = 50;
     private static final Set<String> SEARCH_MATCH = Set.of("name", "dxl", "both");
     private static final Set<String> FIELD_TYPES = Set.of("form", "subform");
@@ -132,6 +136,12 @@ final class DesignTools {
                 case "diff_design" -> diffDesign(arguments);
                 case "list_agents_schedule" -> listAgentsSchedule(arguments);
                 case "compare_inventories" -> compareInventories(arguments);
+                case "list_acl_entries" -> listAclEntries(arguments);
+                case "list_acl_roles" -> listAclRoles(arguments);
+                case "set_acl_entry" -> setAclEntry(arguments);
+                case "delete_acl_entry" -> deleteAclEntry(arguments);
+                case "create_acl_role" -> createAclRole(arguments);
+                case "delete_acl_role" -> deleteAclRole(arguments);
                 case "repo_path" -> RepoLayout.describe(arguments);
                 case "repo_status" -> Json.write(RepoSync.status(config));
                 case "sync_repo" -> syncRepo(arguments);
@@ -458,11 +468,105 @@ final class DesignTools {
         return client();
     }
 
+    private KyberExchange aclWriter() {
+        writer();
+        if (!config.allowAclWrite) {
+            throw new IllegalArgumentException("Aldhani ACL writes are off");
+        }
+        return client();
+    }
+
     private KyberExchange client() {
         if (kyber instanceof KyberExchange exchange) {
             return exchange;
         }
         throw new IllegalArgumentException("Kyber client cannot write");
+    }
+
+    private String listAclEntries(Map<String, Object> arguments) {
+        String nsf = nsf(arguments);
+        return kyber.get("/api/kyber-v1/acl/entries?" + KyberClient.query("nsfPath", nsf));
+    }
+
+    private String listAclRoles(Map<String, Object> arguments) {
+        String nsf = nsf(arguments);
+        return kyber.get("/api/kyber-v1/acl/roles?" + KyberClient.query("nsfPath", nsf));
+    }
+
+    private String setAclEntry(Map<String, Object> arguments) {
+        KyberExchange writer = aclWriter();
+        String nsf = requireAclWritable(nsf(arguments));
+        String name = required(arguments, "name");
+        String level = required(arguments, "level");
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("level", level);
+        if (arguments.containsKey("flags")) {
+            body.put("flags", stringArray(arguments, "flags"));
+        }
+        if (arguments.containsKey("roles")) {
+            body.put("roles", stringArray(arguments, "roles"));
+        }
+        return finish(nsf, writer.exchange(
+                "PUT",
+                "/api/kyber-v1/acl/entries/" + KyberClient.pathSegment(name)
+                        + "?" + KyberClient.query("nsfPath", nsf),
+                Json.write(body),
+                JSON));
+    }
+
+    private String deleteAclEntry(Map<String, Object> arguments) {
+        KyberExchange writer = aclWriter();
+        String nsf = requireAclWritable(nsf(arguments));
+        String name = required(arguments, "name");
+        return finish(nsf, writer.exchange(
+                "DELETE",
+                "/api/kyber-v1/acl/entries/" + KyberClient.pathSegment(name)
+                        + "?" + KyberClient.query("nsfPath", nsf),
+                null,
+                null));
+    }
+
+    private String createAclRole(Map<String, Object> arguments) {
+        KyberExchange writer = aclWriter();
+        String nsf = requireAclWritable(nsf(arguments));
+        String name = required(arguments, "name");
+        return finish(nsf, writer.exchange(
+                "PUT",
+                "/api/kyber-v1/acl/roles/" + KyberClient.pathSegment(name)
+                        + "?" + KyberClient.query("nsfPath", nsf),
+                "",
+                JSON));
+    }
+
+    private String deleteAclRole(Map<String, Object> arguments) {
+        KyberExchange writer = aclWriter();
+        String nsf = requireAclWritable(nsf(arguments));
+        String name = required(arguments, "name");
+        return finish(nsf, writer.exchange(
+                "DELETE",
+                "/api/kyber-v1/acl/roles/" + KyberClient.pathSegment(name)
+                        + "?" + KyberClient.query("nsfPath", nsf),
+                null,
+                null));
+    }
+
+    private static List<String> stringArray(Map<String, Object> arguments, String key) {
+        Object raw = arguments.get(key);
+        if (raw == null) {
+            return List.of();
+        }
+        if (!(raw instanceof List<?> list)) {
+            throw new IllegalArgumentException(key + " must be a list of strings");
+        }
+        List<String> values = new ArrayList<>();
+        for (Object item : list) {
+            String text = Json.string(item);
+            if (text == null) {
+                throw new IllegalArgumentException(key + " entries must be text");
+            }
+            values.add(text);
+        }
+        return values;
     }
 
     private static String contentType(Map<String, Object> arguments) {
@@ -1211,6 +1315,13 @@ final class DesignTools {
         return nsf;
     }
 
+    private String requireAclWritable(String nsf) {
+        if (!config.writesAcl(nsf)) {
+            throw new IllegalArgumentException("NSF is not ACL-writable through Aldhani: " + nsf);
+        }
+        return nsf;
+    }
+
     private String allowlisted(String path) {
         String normalized = AldhaniConfig.normalizeNsf(path);
         if (!config.allows(normalized)) {
@@ -1300,8 +1411,20 @@ final class DesignTools {
         return config.allowWrite;
     }
 
+    boolean aclWritesEnabled() {
+        return config.allowWrite && config.allowAclWrite;
+    }
+
     Set<String> names() {
-        return config.allowWrite ? WRITE_NAMES : READ_NAMES;
+        if (!config.allowWrite) {
+            return READ_NAMES;
+        }
+        if (!config.allowAclWrite) {
+            return WRITE_NAMES;
+        }
+        Set<String> names = new LinkedHashSet<>(WRITE_NAMES);
+        names.addAll(ACL_WRITE_NAMES);
+        return Set.copyOf(names);
     }
 
     private static String applyLimit(String body, int limit) {

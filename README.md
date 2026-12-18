@@ -8,7 +8,7 @@ An MCP server for an AI agent that creates, reads, updates, and deletes Domino d
 
 Aldhani is an MCP server for HCL Domino design. It runs as an OSGi servlet on the Domino HTTP task and answers MCP at `POST /mcp`. Every design call is a Kyber call on DRAPI. Kyber remains the API that changes design. Writes are off unless `allowWrite` is true.
 
-Version 0.1.21. It is an Infoware Solutions Svenska AB product and is published under [Apache-2.0](LICENSE). The sandbox database is `aldhanitest.nsf`. Kyber only lists a database whose catalog category is `KyberEnabled`.
+Version 0.1.22. It is an Infoware Solutions Svenska AB product and is published under [Apache-2.0](LICENSE). The sandbox database is `aldhanitest.nsf`. Kyber only lists a database whose catalog category is `KyberEnabled`.
 
 Design API: [Kyber](https://github.com/infoware-se/kyber). Deploy: [Yavin](https://github.com/infoware-se/yavin). Releases: [jar attachments](https://github.com/infoware-se/aldhani/releases). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURITY.md).
 
@@ -73,7 +73,7 @@ The allowlist is applied before Kyber is called. A path that contains `..`, star
 
 ## What this version leaves to Kyber
 
-With `allowWrite` false, Aldhani only reads (including `search_design`, `get_design` by `unid`/`noteId`, `list_templates`, `preview_starter`, `get_content`, `list_fields`, `list_columns`, `get_design_summary`, `diff_design`, `list_agents_schedule`, and `compare_inventories`). With `allowWrite` true, database tools (`create_database`, `create_database_from_template`, `set_db_title`, `set_kyber_enabled`) and design tools (`create_design` with optional `template`, `update_design`, `import_design_element`, `patch_design`, `copy_design`, `rename_design`, `update_content`, `recompile_lotusscript`, `inherit_design`, `delete_design`, `validate_design`) call the matching Kyber route. Write tools accept `dxlParts` (ordered fragments) instead of one `dxl` string when a host truncates large bodies. Residual notes use type `designnote`. `validate_design` writes nothing. Database delete, a full design import, and replacing the ACL stay in Kyber and are not tools.
+With `allowWrite` false, Aldhani only reads (including `search_design`, `get_design` by `unid`/`noteId`, `list_templates`, `preview_starter`, `get_content`, `list_fields`, `list_columns`, `get_design_summary`, `diff_design`, `list_agents_schedule`, `compare_inventories`, `list_acl_entries`, and `list_acl_roles`). With `allowWrite` true, database tools (`create_database`, `create_database_from_template`, `set_db_title`, `set_kyber_enabled`) and design tools (`create_design` with optional `template`, `update_design`, `import_design_element`, `patch_design`, `copy_design`, `rename_design`, `update_content`, `recompile_lotusscript`, `inherit_design`, `delete_design`, `validate_design`) call the matching Kyber route. Write tools accept `dxlParts` (ordered fragments) instead of one `dxl` string when a host truncates large bodies. Residual notes use type `designnote`. `validate_design` writes nothing. Database delete, a full design import, and bulk ACL DXL replace stay in Kyber and are not tools. ACL entry/role CRUD (`set_acl_entry`, `delete_acl_entry`, `create_acl_role`, `delete_acl_role`) requires `allowAclWrite` in addition to `allowWrite`.
 
 A tool result is text. A body over 100 000 characters is returned as JSON with `truncated` and `chars`, plus `name` and `unid` when the payload has them. The DXL is left out, so the result is never cut in the middle of a string. `get_design` and `export_design` take `part`, a zero-based page of 40 000 characters of the raw body. `list_design` and `search_design` take an optional `limit`. Prefer `search_design` or `inventory_design`, then `get_design` for one element.
 
@@ -85,11 +85,13 @@ Kyber is the design API. This section is Aldhani's own backlog: MCP, allowlist, 
 
 Optional Domino Bearer + OIDC Internet Site trust so raw `Authorization: Bearer` reaches `/mcp`. Not required: clients already use `Authorization: Aldhani`, `X-Aldhani-Token`, or the `aldhani_at` cookie.
 
-Missing design tools (lower value; need Kyber first). Design-note undo or version history, formula-only validate separate from DXL `validate_design`, and list private vs shared design. Structured ACL entry/role CRUD is tracked in [Kyber's Improvements](https://github.com/infoware-se/kyber#improvements).
+Missing design tools (lower value; need Kyber first). Design-note undo or version history, formula-only validate separate from DXL `validate_design`, and list private vs shared design.
 
 Prompts exist but many MCP hosts barely surface them. Session default `nsfPath`, resources, progress, completions, `outputSchema`, and `debug_kyber` are shipped.
 
 ### Shipped
+
+Shipped in 0.1.22. ACL entry/role policy against Kyber 0.26.13+: `list_acl_entries` / `list_acl_roles` always; `set_acl_entry`, `delete_acl_entry`, `create_acl_role`, `delete_acl_role` only when `allowAclWrite` (requires `allowWrite`). Bulk ACL DXL replace stays refused.
 
 Shipped in 0.1.21. Improvements split into Open / Shipped / Keep out. `aldhani.json.example` omits empty `repoNsf` / `repoRoot` so copy-paste does not disable sync; README warns that an empty `repoNsf` list syncs nothing.
 
@@ -105,7 +107,7 @@ Shipped against Kyber 0.26+. Helpers for search/lookup/copy/rename/patch, templa
 
 ### Keep out
 
-Database delete, full design import or replace, and ACL replace or delete stay unavailable on purpose. Application documents, DQL, running agents, server console, compact, quota, and user administration stay outside this design MCP; another product can cover those.
+Database delete, full design import or replace, and bulk ACL DXL replace stay unavailable on purpose. ACL entry/role writes stay off unless `allowAclWrite` is set. Application documents, DQL, running agents, server console, compact, quota, and user administration stay outside this design MCP; another product can cover those.
 
 ## Requirements
 
@@ -122,7 +124,7 @@ DRAPI's data port can stay unpublished. Aldhani calls it from the same machine. 
 .\build.ps1
 ```
 
-The build compiles the servlet, runs `AldhaniSelfTest` in process, and writes `target\infoware-aldhani-0.1.21.jar`. That jar is the OSGi plugin. `feature.xml` is packed inside it for `install.ps1`. The self-test does not call Domino or Kyber.
+The build compiles the servlet, runs `AldhaniSelfTest` in process, and writes `target\infoware-aldhani-0.1.22.jar`. That jar is the OSGi plugin. `feature.xml` is packed inside it for `install.ps1`. The self-test does not call Domino or Kyber.
 
 `target\` is gitignored.
 
@@ -130,8 +132,8 @@ The build compiles the servlet, runs `AldhaniSelfTest` in process, and writes `t
 
 The HTTP task loads the feature only when it is listed in `platform.xml`. The applications site on Domino uses the `USER-EXCLUDE` policy, and Equinox reads the feature as a directory, so copying a jar into `plugins` is not enough. `install.ps1` does three things:
 
-- copies the plugin to `plugins\se.infoware.domino.aldhani_0.1.21.jar`
-- unpacks `feature.xml` to `features\se.infoware.domino.aldhani.feature_0.1.21\`
+- copies the plugin to `plugins\se.infoware.domino.aldhani_0.1.22.jar`
+- unpacks `feature.xml` to `features\se.infoware.domino.aldhani.feature_0.1.22\`
 - adds the feature under the applications site in `domino\workspace\.config\org.eclipse.update\platform.xml`
 
 Stop HTTP first. On shutdown the HTTP task rewrites `platform.xml` from memory, so an edit made while HTTP is running is lost. `tell http restart` does not reload this configuration.
@@ -161,6 +163,7 @@ Copy `aldhani.json.example` to `<Domino data>\aldhani.json`. `ALDHANI_CONFIG` ca
 | `allowedNsf` | NSF paths Kyber may be asked about. At least one. |
 | `insecureTls` | Trust DRAPI's certificate and skip hostname checks. Use this for a private certificate on the same server. |
 | `allowWrite` | When true, list the write tools (create/update/patch/copy/rename/delete/validate, plus create_database). Missing or false keeps an existing install read-only. |
+| `allowAclWrite` | When true (and `allowWrite` is true), list ACL entry/role tools (`set_acl_entry`, `delete_acl_entry`, `create_acl_role`, `delete_acl_role`). Missing or false keeps ACL mutation off even when design writes are on. |
 | `writeNsf` | Optional list of allowlisted NSFs that accept writes when `allowWrite` is true. Omit the key (do not use an empty list) to allow every allowlisted NSF. Use this to keep app NSFs readable while only the sandbox is writable. |
 | `repoRoot` | Optional directory for Package Explorer sync. Absolute, or relative to the Domino data directory. A design write refreshes that NSF here, and `sync_repo` refreshes every NSF in `repoNsf`. |
 | `repoNsf` | Optional list of allowlisted NSFs to write under `repoRoot`. Omit the key (do not use an empty list) to sync every allowlisted NSF. An empty list syncs nothing. |
