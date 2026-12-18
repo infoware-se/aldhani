@@ -8,7 +8,7 @@ An MCP server for an AI agent that creates, reads, updates, and deletes Domino d
 
 Aldhani is an MCP server for HCL Domino design. It runs as an OSGi servlet on the Domino HTTP task and answers MCP at `POST /mcp`. Every design call is a Kyber call on DRAPI. Kyber remains the API that changes design. Writes are off unless `allowWrite` is true.
 
-Version 0.1.23. It is an Infoware Solutions Svenska AB product and is published under [Apache-2.0](LICENSE). The sandbox database is `aldhanitest.nsf`. Kyber only lists a database whose catalog category is `KyberEnabled`.
+Version 0.1.24. It is an Infoware Solutions Svenska AB product and is published under [Apache-2.0](LICENSE). The sandbox database is `aldhanitest.nsf`. Kyber only lists a database whose catalog category is `KyberEnabled`.
 
 Design API: [Kyber](https://github.com/infoware-se/kyber). Deploy: [Yavin](https://github.com/infoware-se/yavin). Releases: [jar attachments](https://github.com/infoware-se/aldhani/releases). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURITY.md).
 
@@ -91,6 +91,8 @@ Prompts exist but many MCP hosts barely surface them. Session default `nsfPath`,
 
 ### Shipped
 
+Shipped in 0.1.24. Authorize HTML parks OAuth params server-side (ticket only); redirect Location uses canonical/registered URI rebuilt from trusted values.
+
 Shipped in 0.1.23. CodeQL closeout on OauthServlet (HTML encode + fixed authorize errors + redirect re-check) and lab smoke TrustManager gated by `insecureTls` / excluded from CodeQL paths.
 Shipped in 0.1.22. ACL entry/role policy against Kyber 0.26.13+: `list_acl_entries` / `list_acl_roles` always; `set_acl_entry`, `delete_acl_entry`, `create_acl_role`, `delete_acl_role` only when `allowAclWrite` (requires `allowWrite`). Bulk ACL DXL replace stays refused.
 
@@ -125,7 +127,7 @@ DRAPI's data port can stay unpublished. Aldhani calls it from the same machine. 
 .\build.ps1
 ```
 
-The build compiles the servlet, runs `AldhaniSelfTest` in process, and writes `target\infoware-aldhani-0.1.23.jar`. That jar is the OSGi plugin. `feature.xml` is packed inside it for `install.ps1`. The self-test does not call Domino or Kyber.
+The build compiles the servlet, runs `AldhaniSelfTest` in process, and writes `target\infoware-aldhani-0.1.24.jar`. That jar is the OSGi plugin. `feature.xml` is packed inside it for `install.ps1`. The self-test does not call Domino or Kyber.
 
 `target\` is gitignored.
 
@@ -133,8 +135,8 @@ The build compiles the servlet, runs `AldhaniSelfTest` in process, and writes `t
 
 The HTTP task loads the feature only when it is listed in `platform.xml`. The applications site on Domino uses the `USER-EXCLUDE` policy, and Equinox reads the feature as a directory, so copying a jar into `plugins` is not enough. `install.ps1` does three things:
 
-- copies the plugin to `plugins\se.infoware.domino.aldhani_0.1.23.jar`
-- unpacks `feature.xml` to `features\se.infoware.domino.aldhani.feature_0.1.23\`
+- copies the plugin to `plugins\se.infoware.domino.aldhani_0.1.24.jar`
+- unpacks `feature.xml` to `features\se.infoware.domino.aldhani.feature_0.1.24\`
 - adds the feature under the applications site in `domino\workspace\.config\org.eclipse.update\platform.xml`
 
 Stop HTTP first. On shutdown the HTTP task rewrites `platform.xml` from memory, so an edit made while HTTP is running is lost. `tell http restart` does not reload this configuration.

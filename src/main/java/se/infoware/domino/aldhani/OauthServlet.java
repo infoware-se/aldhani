@@ -1,7 +1,6 @@
 package se.infoware.domino.aldhani;
 
 import java.io.IOException;
-import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -28,7 +27,18 @@ public class OauthServlet extends HttpServlet {
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
         String path = path(request);
         if (path.endsWith("/authorize")) {
-            writeHtml(response, form(request, null));
+            try {
+                String ticket = store().parkAuthorize(
+                        query(request, "client_id"),
+                        query(request, "redirect_uri"),
+                        query(request, "code_challenge"),
+                        query(request, "code_challenge_method"),
+                        query(request, "state"));
+                writeHtml(response, page(ticket, null));
+            } catch (IllegalArgumentException ex) {
+                response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                writeHtml(response, page(null, publicAuthorizeError(ex)));
+            }
             return;
         }
         if (path.endsWith("/jwks")) {
@@ -53,17 +63,17 @@ public class OauthServlet extends HttpServlet {
         Map<String, String> form = formBody(read(request), request.getContentType());
         try {
             if (path.endsWith("/authorize")) {
-                String redirectUri = form.get("redirect_uri");
+                OauthStore.PendingAuthorize pending = store().takePending(form.get("ticket"));
                 String location = store().authorizationRedirect(
-                        form.get("client_id"),
-                        redirectUri,
-                        form.get("code_challenge"),
-                        form.get("code_challenge_method"),
-                        form.get("state"),
+                        pending.clientId(),
+                        pending.redirect(),
+                        pending.challenge(),
+                        pending.method(),
+                        pending.state(),
                         subject(),
                         form.get("token"),
                         bearer());
-                sendAuthorizationRedirect(response, redirectUri, location);
+                response.sendRedirect(location);
                 return;
             }
             if (path.endsWith("/token")) {
@@ -81,7 +91,7 @@ public class OauthServlet extends HttpServlet {
         } catch (IllegalArgumentException ex) {
             if (path.endsWith("/authorize")) {
                 response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
-                writeHtml(response, postedForm(form, publicAuthorizeError(ex)));
+                writeHtml(response, page(null, publicAuthorizeError(ex)));
                 return;
             }
             writeJson(response, 400, Json.write(OauthStore.errorBody(ex.getMessage())));
@@ -158,46 +168,31 @@ public class OauthServlet extends HttpServlet {
         return body;
     }
 
-    private static String postedForm(Map<String, String> form, String error) {
-        return page(error, value(form, "client_id"), value(form, "redirect_uri"), value(form, "code_challenge"),
-                value(form, "code_challenge_method"), value(form, "state"));
-    }
-
-    private static String form(HttpServletRequest request, String error) {
-        return page(error, query(request, "client_id"), query(request, "redirect_uri"), query(request, "code_challenge"),
-                query(request, "code_challenge_method"), query(request, "state"));
-    }
-
-    private static String page(String error, String clientId, String redirect, String challenge, String method, String state) {
-        StringBuilder html = new StringBuilder(1200);
+    /**
+     * Authorize HTML contains only a server-issued ticket (and optional fixed error text) —
+     * never request query/form fields (CodeQL XSS).
+     */
+    private static String page(String ticket, String error) {
+        StringBuilder html = new StringBuilder(900);
         html.append("<!DOCTYPE html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>Aldhani</title></head>\n<body>\n");
         html.append("<h1>Aldhani</h1>\n");
-        if (error != null && !error.isBlank()) {
-            html.append("<p>").append(encodeForHtml(error)).append("</p>\n");
+        if (error != null) {
+            html.append("<p>").append(error).append("</p>\n");
         }
         html.append("<p>Enter the Aldhani caller token from aldhani.json (<code>bearerToken</code>).</p>\n");
         html.append("<p>After the client exchanges the code, send the access token as\n");
         html.append("<code>Authorization: Aldhani &lt;access_token&gt;</code> or\n");
         html.append("<code>X-Aldhani-Token</code>. Domino may consume <code>Authorization: Bearer</code>\n");
         html.append("unless the Internet Site trusts this server as an OIDC provider.</p>\n");
-        html.append("<form method=\"post\">\n");
-        appendHidden(html, "client_id", clientId);
-        appendHidden(html, "redirect_uri", redirect);
-        appendHidden(html, "code_challenge", challenge);
-        appendHidden(html, "code_challenge_method", method);
-        appendHidden(html, "state", state);
-        html.append("<label>Token <input type=\"password\" name=\"token\" autocomplete=\"off\" required></label>\n");
-        html.append("<button type=\"submit\">Continue</button>\n");
-        html.append("</form>\n</body>\n</html>\n");
+        if (ticket != null) {
+            html.append("<form method=\"post\">\n");
+            html.append("<input type=\"hidden\" name=\"ticket\" value=\"").append(ticket).append("\">\n");
+            html.append("<label>Token <input type=\"password\" name=\"token\" autocomplete=\"off\" required></label>\n");
+            html.append("<button type=\"submit\">Continue</button>\n");
+            html.append("</form>\n");
+        }
+        html.append("</body>\n</html>\n");
         return html.toString();
-    }
-
-    private static void appendHidden(StringBuilder html, String name, String value) {
-        html.append("<input type=\"hidden\" name=\"")
-                .append(encodeForHtml(name))
-                .append("\" value=\"")
-                .append(encodeForHtml(value == null ? "" : value))
-                .append("\">\n");
     }
 
     /**
@@ -209,46 +204,6 @@ public class OauthServlet extends HttpServlet {
             return message;
         }
         return "invalid_request";
-    }
-
-    /**
-     * Re-check the registered redirect before {@code sendRedirect} so open-redirect taint is cut in-servlet.
-     */
-    private static void sendAuthorizationRedirect(
-            HttpServletResponse response, String redirectUri, String location) throws IOException {
-        if (redirectUri == null || redirectUri.isBlank() || location == null || location.isBlank()) {
-            throw new IllegalArgumentException("redirect_uri is not allowed");
-        }
-        if (!OauthStore.httpsOrLoopback(redirectUri)) {
-            throw new IllegalArgumentException("redirect_uri is not allowed");
-        }
-        if (!location.startsWith(redirectUri)) {
-            throw new IllegalArgumentException("redirect_uri is not allowed");
-        }
-        char next = location.length() > redirectUri.length() ? location.charAt(redirectUri.length()) : '?';
-        if (next != '?' && next != '&') {
-            throw new IllegalArgumentException("redirect_uri is not allowed");
-        }
-        URI uri;
-        try {
-            uri = URI.create(location);
-        } catch (IllegalArgumentException ex) {
-            throw new IllegalArgumentException("redirect_uri is not allowed");
-        }
-        String scheme = uri.getScheme();
-        if (scheme == null) {
-            throw new IllegalArgumentException("redirect_uri is not allowed");
-        }
-        String lower = scheme.toLowerCase();
-        if (!"https".equals(lower) && !"http".equals(lower) && !"cursor".equals(lower)) {
-            throw new IllegalArgumentException("redirect_uri is not allowed");
-        }
-        response.sendRedirect(location);
-    }
-
-    private static String value(Map<String, String> form, String key) {
-        String text = form.get(key);
-        return text == null ? "" : text;
     }
 
     private String origin(HttpServletRequest request) {
@@ -352,26 +307,5 @@ public class OauthServlet extends HttpServlet {
         response.setContentType("text/html; charset=utf-8");
         response.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'");
         response.getWriter().write(html);
-    }
-
-    /** HTML attribute/text encoder — recognized sanitizer shape for XSS sinks. */
-    private static String encodeForHtml(String text) {
-        if (text == null || text.isEmpty()) {
-            return "";
-        }
-        StringBuilder out = new StringBuilder(text.length() + 16);
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            switch (c) {
-                case '&' -> out.append("&amp;");
-                case '<' -> out.append("&lt;");
-                case '>' -> out.append("&gt;");
-                case '"' -> out.append("&quot;");
-                case '\'' -> out.append("&#39;");
-                case '/' -> out.append("&#47;");
-                default -> out.append(c);
-            }
-        }
-        return out.toString();
     }
 }

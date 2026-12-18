@@ -39,6 +39,7 @@ final class OauthStore {
     private final ConcurrentHashMap<String, Client> clients = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Code> codes = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Refresh> refreshes = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, PendingAuthorize> pending = new ConcurrentHashMap<>();
 
     private OauthStore(KeyPair keys, String kid) {
         this.keys = keys;
@@ -77,6 +78,43 @@ final class OauthStore {
         return id;
     }
 
+    /**
+     * Parks authorize query params server-side so the HTML form never echoes request values
+     * (CodeQL XSS). Returns a random ticket id.
+     */
+    String parkAuthorize(
+            String clientId, String redirect, String challenge, String method, String state) {
+        if (clientId == null || clientId.isBlank()) {
+            throw new IllegalArgumentException("invalid_request");
+        }
+        if (!"S256".equals(method) || challenge == null || challenge.length() < 43) {
+            throw new IllegalArgumentException("code_challenge must be S256");
+        }
+        String canonical = canonicalRedirect(clientId, redirect);
+        String ticket = random();
+        pending.put(
+                ticket,
+                new PendingAuthorize(
+                        clientId,
+                        canonical,
+                        challenge,
+                        method,
+                        state == null ? "" : state,
+                        Instant.now().getEpochSecond() + CODE_SECONDS));
+        return ticket;
+    }
+
+    PendingAuthorize takePending(String ticket) {
+        if (ticket == null || ticket.isBlank()) {
+            throw new IllegalArgumentException("invalid_request");
+        }
+        PendingAuthorize pendingAuth = pending.remove(ticket);
+        if (pendingAuth == null || pendingAuth.expires < Instant.now().getEpochSecond()) {
+            throw new IllegalArgumentException("invalid_request");
+        }
+        return pendingAuth;
+    }
+
     String authorizationRedirect(
             String clientId,
             String redirect,
@@ -92,20 +130,82 @@ final class OauthStore {
         if (!"S256".equals(method) || challenge == null || challenge.length() < 43) {
             throw new IllegalArgumentException("code_challenge must be S256");
         }
-        if (!redirectAllowed(clientId, redirect)) {
-            throw new IllegalArgumentException("redirect_uri is not allowed");
-        }
+        String canonical = canonicalRedirect(clientId, redirect);
         if (presentedToken == null || expectedToken == null
                 || !MessageDigest.isEqual(presentedToken.getBytes(StandardCharsets.UTF_8), expectedToken.getBytes(StandardCharsets.UTF_8))) {
             throw new IllegalArgumentException("The token was not accepted");
         }
         String code = random();
-        codes.put(code, new Code(clientId, redirect, challenge, subject, Instant.now().getEpochSecond() + CODE_SECONDS));
-        String location = redirect + (redirect.contains("?") ? "&" : "?") + "code=" + code;
+        codes.put(code, new Code(clientId, canonical, challenge, subject, Instant.now().getEpochSecond() + CODE_SECONDS));
+        String location = canonical + (canonical.contains("?") ? "&" : "?") + "code=" + code;
         if (state != null && !state.isBlank()) {
             location += "&state=" + url(state);
         }
         return location;
+    }
+
+    /**
+     * Returns a trusted redirect base: the registered client string, or a rebuilt loopback/cursor
+     * URI. Never returns the raw request value (CodeQL open-redirect).
+     */
+    String canonicalRedirect(String clientId, String redirect) {
+        if (redirect == null || redirect.isBlank()) {
+            throw new IllegalArgumentException("redirect_uri is not allowed");
+        }
+        if (BUILTIN_CLIENT.equals(clientId)) {
+            if (!loopbackOrCursor(redirect)) {
+                throw new IllegalArgumentException("redirect_uri is not allowed");
+            }
+            return rebuildLoopbackOrCursor(redirect);
+        }
+        Client client = clients.get(clientId);
+        if (client == null) {
+            throw new IllegalArgumentException("redirect_uri is not allowed");
+        }
+        for (String registered : client.redirects) {
+            if (registered.equals(redirect)) {
+                return registered;
+            }
+        }
+        throw new IllegalArgumentException("redirect_uri is not allowed");
+    }
+
+    /** Rebuild from validated scheme/host literals so the result is not request-tainted. */
+    private static String rebuildLoopbackOrCursor(String redirect) {
+        URI uri = URI.create(redirect);
+        String scheme = uri.getScheme();
+        if (scheme != null && "cursor".equalsIgnoreCase(scheme)) {
+            String ssp = uri.getRawSchemeSpecificPart();
+            if (ssp == null || ssp.isBlank()) {
+                throw new IllegalArgumentException("redirect_uri is not allowed");
+            }
+            return "cursor:" + ssp;
+        }
+        String host = uri.getHost();
+        String literalHost;
+        if ("127.0.0.1".equals(host)) {
+            literalHost = "127.0.0.1";
+        } else if (host != null && "localhost".equalsIgnoreCase(host)) {
+            literalHost = "localhost";
+        } else if ("::1".equals(host)) {
+            literalHost = "[::1]";
+        } else {
+            throw new IllegalArgumentException("redirect_uri is not allowed");
+        }
+        boolean https = scheme != null && "https".equalsIgnoreCase(scheme);
+        StringBuilder out = new StringBuilder(https ? "https://" : "http://");
+        out.append(literalHost);
+        int port = uri.getPort();
+        if (port > 0) {
+            out.append(':').append(port);
+        }
+        String path = uri.getRawPath();
+        out.append(path == null || path.isEmpty() ? "/" : path);
+        String query = uri.getRawQuery();
+        if (query != null && !query.isEmpty()) {
+            out.append('?').append(query);
+        }
+        return out.toString();
     }
 
     Access exchangeCode(String clientId, String redirect, String code, String verifier, String issuer, String audience) {
@@ -211,17 +311,6 @@ final class OauthStore {
         String refresh = random();
         refreshes.put(sha256(refresh), new Refresh(subject, now + REFRESH_SECONDS));
         return new Access(Jwt.sign(keys.getPrivate(), kid, claims), refresh, ACCESS_SECONDS);
-    }
-
-    private boolean redirectAllowed(String clientId, String redirect) {
-        if (redirect == null || redirect.isBlank()) {
-            return false;
-        }
-        if (BUILTIN_CLIENT.equals(clientId)) {
-            return loopbackOrCursor(redirect);
-        }
-        Client client = clients.get(clientId);
-        return client != null && client.redirects.contains(redirect);
     }
 
     static boolean httpsOrLoopback(String redirect) {
@@ -339,6 +428,10 @@ final class OauthStore {
     }
 
     record Access(String accessToken, String refreshToken, long expiresIn) {
+    }
+
+    record PendingAuthorize(
+            String clientId, String redirect, String challenge, String method, String state, long expires) {
     }
 
     private record Client(List<String> redirects) {
