@@ -794,9 +794,14 @@ public final class AldhaniSelfTest {
         String challenge = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
         OauthStore store = OauthStore.memory(keys);
         expect(false, OauthStore.httpsOrLoopback("http://evil.example/cb"));
+        String ticket = store.parkAuthorize("aldhani", "http://127.0.0.1/cb", challenge, "S256", "s");
+        OauthStore.PendingAuthorize pending = store.takePending(ticket);
+        expect("http://127.0.0.1/cb", pending.redirect());
         String location = store.authorizationRedirect(
-                "aldhani", "http://127.0.0.1/cb", challenge, "S256", "s", "CN=Reader/O=Org", "token", "token");
+                pending.clientId(), pending.redirect(), pending.challenge(), pending.method(),
+                pending.state(), "CN=Reader/O=Org", "token", "token");
         String code = location.substring(location.indexOf("code=") + 5, location.indexOf("&state"));
+        expect(true, location.startsWith("http://127.0.0.1/cb?"));
         OauthStore.Access access = store.exchangeCode("aldhani", "http://127.0.0.1/cb", code, verifier,
                 "https://domino.example/oauth", "https://domino.example");
         expect(true, store.accessValid(access.accessToken()));
