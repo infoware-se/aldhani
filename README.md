@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/infoware-se/aldhani/actions/workflows/ci.yml/badge.svg)](https://github.com/infoware-se/aldhani/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/infoware-se/aldhani/badge)](https://scorecard.dev/viewer/?uri=github.com/infoware-se/aldhani)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19118/badge)](https://www.bestpractices.dev/projects/19118)
 [![Release](https://img.shields.io/github/v/release/infoware-se/aldhani)](https://github.com/infoware-se/aldhani/releases/latest)
 [![License](https://img.shields.io/github/license/infoware-se/aldhani)](LICENSE)
 
