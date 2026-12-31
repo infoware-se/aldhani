@@ -511,6 +511,17 @@ final class McpProtocol {
                 List.of("unid"),
                 read));
         definitions.add(tool(
+                "bulk_get_documents",
+                "Reads several application documents by UNID via DRAPI POST /bulk/unid.",
+                Map.of(
+                        "unids", prop("array", "Document UNIDs, 32 hex digits each."),
+                        "unid", prop("string", "One document UNID. Use instead of unids."),
+                        "mode", prop("string", "Schema mode. Default default."),
+                        "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                        "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                List.of(),
+                read));
+        definitions.add(tool(
                 "get_design_summary",
                 "Compact inventory for one design note: aliases, kind, comment, agent trigger/schedule, "
                         + "field or column counts, view forms. DXL omitted unless includeDxl is true. "
@@ -875,6 +886,51 @@ final class McpProtocol {
                             "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
                     List.of("unid", "name"),
                     hints(false, true, true)));
+            definitions.add(tool(
+                    "bulk_create_documents",
+                    "Creates several application documents via DRAPI POST /bulk/create. Requires allowWrite. "
+                            + "Each document must include Form.",
+                    Map.of(
+                            "documents", prop("array", "Document objects, each including Form."),
+                            "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of("documents"),
+                    hints(false, false, false)));
+            definitions.add(tool(
+                    "bulk_update_documents",
+                    "Updates fields on documents that match a DQL query via DRAPI PATCH /bulk/update. Requires allowWrite.",
+                    Map.of(
+                            "query", prop("string", "DQL query that selects the documents to update."),
+                            "replaceItems", prop("object", "Fields to write."),
+                            "mode", prop("string", "Schema mode. Default default."),
+                            "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of("query", "replaceItems"),
+                    hints(false, false, true)));
+            definitions.add(tool(
+                    "bulk_delete_documents",
+                    "Deletes several application documents by UNID via DRAPI POST /bulk/delete. Requires allowWrite.",
+                    Map.of(
+                            "unids", prop("array", "Document UNIDs, 32 hex digits each."),
+                            "unid", prop("string", "One document UNID. Use instead of unids."),
+                            "mode", prop("string", "Schema mode. Default default."),
+                            "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of(),
+                    hints(false, true, true)));
+            definitions.add(tool(
+                    "bulk_folder_documents",
+                    "Adds or removes documents from a folder via DRAPI POST /bulk/folder. Requires allowWrite.",
+                    Map.of(
+                            "action", prop("string", "add or remove."),
+                            "folderName", prop("string", "Folder name."),
+                            "unids", prop("array", "Document UNIDs, 32 hex digits each."),
+                            "unid", prop("string", "One document UNID. Use instead of unids."),
+                            "mode", prop("string", "Schema mode. Default default."),
+                            "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of("action", "folderName"),
+                    hints(false, false, true)));
             if (tools.agentRunsEnabled()) {
                 definitions.add(tool(
                         "run_agent",
@@ -999,7 +1055,8 @@ final class McpProtocol {
                     "list_agents_schedule", "compare_inventories", "list_acl_entries",
                     "list_acl_roles", "list_scopes", "get_schema", "list_documents",
                     "get_document", "query_documents", "run_formula", "query_formula",
-                    "list_attachments", "get_attachment", "get_richtext" ->
+                    "list_attachments", "get_attachment", "get_richtext",
+                    "bulk_get_documents" ->
                     designObjectSchema();
             case "list_templates", "create_database", "create_database_from_template", "delete_database",
                     "set_db_title", "set_kyber_enabled", "recompile_lotusscript", "inherit_design",
@@ -1008,6 +1065,8 @@ final class McpProtocol {
                     "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role",
                     "replace_acl", "enable_rest", "create_document", "update_document",
                     "delete_document", "add_attachment", "delete_attachment",
+                    "bulk_create_documents", "bulk_update_documents",
+                    "bulk_delete_documents", "bulk_folder_documents",
                     "run_agent", "run_agent_with_context" ->
                     objectSchema();
             default -> null;
@@ -1174,7 +1233,7 @@ final class McpProtocol {
                 + "Database delete stays off until allowDatabaseDelete is true. "
                 + "Agent run stays off until allowAgentRun is true. "
                 + "list_acl_entries and list_acl_roles read structured ACL without DXL. "
-                + "list_scopes, get_schema, list_documents, get_document, query_documents, run_formula, query_formula, list_attachments, get_attachment, and get_richtext read DRAPI document access for an allowlisted NSF. "
+                + "list_scopes, get_schema, list_documents, get_document, query_documents, run_formula, query_formula, list_attachments, get_attachment, get_richtext, and bulk_get_documents read DRAPI document access for an allowlisted NSF. "
                 + "Prompts review_design and explain_design say how to read one element. "
                 + "Send the caller token as Authorization: Aldhani or X-Aldhani-Token "
                 + "(OAuth access tokens use the same headers; Domino may swallow Authorization: Bearer). ";
@@ -1187,7 +1246,7 @@ final class McpProtocol {
                     + "import_design writes a full export document to an allowlisted NSF. "
                     + "Residual notes use type designnote. "
                     + "validate_design writes nothing. Bulk ACL DXL replace stays off until allowAclWrite is true. "
-                    + "enable_rest, create_document, update_document, delete_document, add_attachment, and delete_attachment write DRAPI documents when allowWrite is true.";
+                    + "enable_rest, create_document, update_document, delete_document, add_attachment, delete_attachment, bulk_create_documents, bulk_update_documents, bulk_delete_documents, and bulk_folder_documents write DRAPI documents when allowWrite is true.";
             if (tools.databaseDeletesEnabled()) {
                 writes += " delete_database deletes one allowlisted KyberEnabled NSF when allowDatabaseDelete is true.";
             } else {

@@ -193,7 +193,10 @@ final class DesignTools {
                 case "list_scopes", "get_schema", "list_documents", "get_document", "query_documents",
                         "run_formula", "query_formula",
                         "list_attachments", "get_attachment", "get_richtext",
+                        "bulk_get_documents",
                         "add_attachment", "delete_attachment",
+                        "bulk_create_documents", "bulk_update_documents",
+                        "bulk_delete_documents", "bulk_folder_documents",
                         "enable_rest", "create_document", "update_document", "delete_document",
                         "run_agent", "run_agent_with_context" ->
                         documents.call(name, arguments);
