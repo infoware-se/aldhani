@@ -33,6 +33,7 @@ public final class AldhaniSelfTest {
         syncsExportedDesign();
         inventoriesDesignWithoutDxl();
         fillsInventoryUnidFromListDesign();
+        readsLaunchSettingsFromExport();
         createsAnAllowlistedDatabase();
         System.out.println("aldhani self-test ok");
     }
@@ -118,7 +119,8 @@ public final class AldhaniSelfTest {
         expect(true, tools.call("list_design", Map.of("type", "widget")).error());
         expect(before, calls.size());
         expect(31, DesignTools.collections().size());
-        expect(7, DesignTools.singletons().size());
+        expect(8, DesignTools.singletons().size());
+        expect(true, DesignTools.singletons().contains("launchsettings"));
         expect(false, sample().allowWrite);
     }
 
@@ -1002,6 +1004,45 @@ public final class AldhaniSelfTest {
         expect(true, calls.stream().anyMatch(path -> path.startsWith("/api/kyber-v1/xpagesresources?")));
         expect(true, calls.stream().anyMatch(path -> path.startsWith("/api/kyber-v1/xspproperties?")));
         expect(false, calls.stream().anyMatch(path -> path.startsWith("/api/kyber-v1/forms?")));
+    }
+
+    private static void readsLaunchSettingsFromExport() {
+        String launchDxl = "<database><launchsettings>"
+                + "<noteslaunch whenopened='openframeset' frameset='$MainFrameset'/>"
+                + "</launchsettings></database>";
+        List<String> calls = new ArrayList<>();
+        DesignTools tools = new DesignTools(sample(), path -> {
+            calls.add(path);
+            if (path.startsWith("/api/kyber-v1/export")) {
+                return "{\"nsfPath\":\"aldhanitest.nsf\",\"elements\":["
+                        + "{\"type\":\"launchsettings\",\"dxl\":\"" + launchDxl + "\"},"
+                        + "{\"type\":\"form\",\"name\":\"Main\",\"unid\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"dxl\":\"<form/>\"}"
+                        + "]}";
+            }
+            throw new AssertionError(path);
+        });
+        DesignTools.ToolResult got = tools.call("get_design", Map.of("type", "launchsettings"));
+        expect(false, got.error());
+        Map<String, Object> note = Json.object(Json.parse(got.text()));
+        expect("launchsettings", note.get("type"));
+        expect(launchDxl, note.get("dxl"));
+        expect(true, tools.call("get_design", Map.of("type", "launchsettings", "name", "Launch")).error());
+        DesignTools.ToolResult listed = tools.call("list_design", Map.of("type", "launchsettings"));
+        expect(true, listed.error());
+        expect(true, listed.text().contains("use get_design"));
+        DesignTools.ToolResult summary = tools.call("get_design_summary", Map.of("type", "launchsettings"));
+        expect(false, summary.error());
+        Map<String, Object> compact = Json.object(Json.parse(summary.text()));
+        expect("launchsettings", compact.get("type"));
+        expect(false, compact.containsKey("dxl"));
+        DesignTools.ToolResult withDxl = tools.call("get_design_summary", Map.of(
+                "type", "launchsettings", "includeDxl", true));
+        expect(false, withDxl.error());
+        expect(launchDxl, Json.object(Json.parse(withDxl.text())).get("dxl"));
+        expect(true, calls.stream().allMatch(path -> path.startsWith("/api/kyber-v1/export")));
+        DesignTools.ToolResult path = tools.call("repo_path", Map.of("type", "launchsettings"));
+        expect(false, path.error());
+        expect("AppProperties", Json.object(Json.parse(path.text())).get("dir"));
     }
 
     private static void createsAnAllowlistedDatabase() {
