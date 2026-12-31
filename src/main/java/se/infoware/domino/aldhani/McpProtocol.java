@@ -316,6 +316,7 @@ final class McpProtocol {
                 "inventory_design",
                 "Lists every design element in an NSF without DXL. "
                         + "Each row has type, name when present, noteId, and unid. "
+                        + "When export omits unid, inventory fills it from list_design. "
                         + "Prefer this before get_design. Use export_design only when the DXL bodies are needed.",
                 Map.of(
                         "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),

@@ -32,6 +32,7 @@ public final class AldhaniSelfTest {
         placesDesignInPackageExplorer();
         syncsExportedDesign();
         inventoriesDesignWithoutDxl();
+        fillsInventoryUnidFromListDesign();
         createsAnAllowlistedDatabase();
         System.out.println("aldhani self-test ok");
     }
@@ -929,7 +930,7 @@ public final class AldhaniSelfTest {
             return """
                     {"nsfPath":"aldhanitest.nsf","elements":[
                       {"type":"image","name":"$DBIcon","noteId":"136","unid":"AAA","dxl":"<note/>"},
-                      {"type":"form","name":"Note","noteId":"13a","dxl":"<form/>"}
+                      {"type":"form","name":"Note","noteId":"13a","unid":"FORMUNIDFORMUNIDFORMUNIDFORMUNID","dxl":"<form/>"}
                     ],"skipped":[{"type":"frameset","name":"Broken","message":"cannot read"}]}""";
         });
         DesignTools.ToolResult result = tools.call("inventory_design", Map.of());
@@ -954,6 +955,53 @@ public final class AldhaniSelfTest {
         DesignTools.ToolResult debug = tools.call("debug_kyber", Map.of());
         expect(false, debug.error());
         expect("https://domino.example", Json.object(Json.parse(debug.text())).get("kyberBaseUrl"));
+    }
+
+    private static void fillsInventoryUnidFromListDesign() {
+        List<String> calls = new ArrayList<>();
+        DesignTools tools = new DesignTools(sample(), path -> {
+            calls.add(path);
+            if (path.startsWith("/api/kyber-v1/export")) {
+                return """
+                        {"nsfPath":"aldhanitest.nsf","elements":[
+                          {"type":"javasource","name":"ProbeJavaClass.java","noteId":"1a2","dxl":"<javaproject/>"},
+                          {"type":"xpagesresource","name":".settings/org.eclipse.core.resources.prefs","noteId":"1b3","dxl":"<fileresource/>"},
+                          {"type":"xspproperties","noteId":"1c4","dxl":"<note/>"},
+                          {"type":"form","name":"Main","noteId":"13a","unid":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","dxl":"<form/>"}
+                        ]}""";
+            }
+            if (path.startsWith("/api/kyber-v1/javasources?")) {
+                return """
+                        {"JavaSources":["ProbeJavaClass.java"],"elements":[
+                          {"name":"ProbeJavaClass.java","noteId":"1a2","unid":"112356C08818F770C1258EDE00468A7F"}
+                        ]}""";
+            }
+            if (path.startsWith("/api/kyber-v1/xpagesresources?")) {
+                return """
+                        {"XPagesResources":[".settings/org.eclipse.core.resources.prefs"],"elements":[
+                          {"name":".settings/org.eclipse.core.resources.prefs","noteId":"1b3","unid":"B3EE1382B9FDA473C1258EDE004A1978"}
+                        ]}""";
+            }
+            if (path.startsWith("/api/kyber-v1/xspproperties?")) {
+                return """
+                        {"type":"xspproperties","noteId":"1c4","unid":"C0FFEEC0FFEEC0FFEEC0FFEEC0FFEE00","dxl":"<note/>"}""";
+            }
+            throw new AssertionError(path);
+        });
+        DesignTools.ToolResult result = tools.call("inventory_design", Map.of());
+        expect(false, result.error());
+        Map<String, Object> json = Json.object(Json.parse(result.text()));
+        List<?> elements = (List<?>) json.get("elements");
+        expect(4, elements.size());
+        expect("112356C08818F770C1258EDE00468A7F", Json.object(elements.get(0)).get("unid"));
+        expect("B3EE1382B9FDA473C1258EDE004A1978", Json.object(elements.get(1)).get("unid"));
+        expect("C0FFEEC0FFEEC0FFEEC0FFEEC0FFEE00", Json.object(elements.get(2)).get("unid"));
+        expect("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", Json.object(elements.get(3)).get("unid"));
+        expect(false, result.text().contains("<javaproject"));
+        expect(true, calls.stream().anyMatch(path -> path.startsWith("/api/kyber-v1/javasources?")));
+        expect(true, calls.stream().anyMatch(path -> path.startsWith("/api/kyber-v1/xpagesresources?")));
+        expect(true, calls.stream().anyMatch(path -> path.startsWith("/api/kyber-v1/xspproperties?")));
+        expect(false, calls.stream().anyMatch(path -> path.startsWith("/api/kyber-v1/forms?")));
     }
 
     private static void createsAnAllowlistedDatabase() {

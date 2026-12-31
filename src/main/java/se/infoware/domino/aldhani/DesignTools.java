@@ -1073,6 +1073,7 @@ final class DesignTools {
             }
             inventory.add(entry);
         }
+        fillMissingUnids(nsf, inventory);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("nsfPath", nsf);
         Object replicaId = document.get("replicaId");
@@ -1121,6 +1122,140 @@ final class DesignTools {
         }
         reportProgress("Finished inventory_design", 1, 1);
         return Json.write(result);
+    }
+
+    /**
+     * Kyber export copies {@code unid} from DXL {@code noteinfo}. Some Java, XPages, and resource
+     * notes omit that attribute, while {@code list_design} still reads the live UNID. Fill those
+     * inventory rows from the typed list, or from {@code get_design} for a database note.
+     */
+    private void fillMissingUnids(String nsf, List<Object> inventory) {
+        Map<String, List<Map<String, Object>>> missing = new LinkedHashMap<>();
+        for (Object item : inventory) {
+            if (!(item instanceof Map<?, ?>)) {
+                continue;
+            }
+            Map<String, Object> row = Json.object(item);
+            String unid = Json.string(row.get("unid"));
+            if (unid != null && !unid.isBlank()) {
+                continue;
+            }
+            String type = Json.string(row.get("type"));
+            if (type == null || type.isBlank()) {
+                continue;
+            }
+            missing.computeIfAbsent(AldhaniConfig.lower(type), key -> new ArrayList<>()).add(row);
+        }
+        if (missing.isEmpty()) {
+            return;
+        }
+        String query = KyberClient.query("nsfPath", nsf);
+        for (Map.Entry<String, List<Map<String, Object>>> group : missing.entrySet()) {
+            DesignKind kind;
+            try {
+                kind = resolve(group.getKey());
+            } catch (IllegalArgumentException ignored) {
+                continue;
+            }
+            try {
+                if (kind.singleton) {
+                    fillFromNote(group.getValue(), kyber.get("/api/kyber-v1/" + kind.path + "?" + query));
+                } else {
+                    fillFromList(group.getValue(), kyber.get("/api/kyber-v1/" + kind.path + "?" + query));
+                }
+            } catch (RuntimeException ignored) {
+                // Keep the export row when the typed list or get cannot be read.
+            }
+        }
+    }
+
+    private static void fillFromList(List<Map<String, Object>> rows, String body) {
+        Object parsed;
+        try {
+            parsed = Json.parse(body);
+        } catch (IllegalArgumentException ex) {
+            return;
+        }
+        if (!(parsed instanceof Map<?, ?>)) {
+            return;
+        }
+        Object raw = Json.object(parsed).get("elements");
+        if (!(raw instanceof List<?> elements)) {
+            return;
+        }
+        Map<String, Map<String, Object>> byName = new LinkedHashMap<>();
+        Map<String, Map<String, Object>> byNoteId = new LinkedHashMap<>();
+        for (Object item : elements) {
+            if (!(item instanceof Map<?, ?>)) {
+                continue;
+            }
+            Map<String, Object> element = Json.object(item);
+            String name = Json.string(element.get("name"));
+            if (name != null && !name.isBlank()) {
+                byName.putIfAbsent(AldhaniConfig.lower(name), element);
+            }
+            String noteId = noteIdOf(element);
+            if (noteId != null) {
+                byNoteId.putIfAbsent(AldhaniConfig.lower(noteId), element);
+            }
+        }
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> match = null;
+            String name = Json.string(row.get("name"));
+            if (name != null && !name.isBlank()) {
+                match = byName.get(AldhaniConfig.lower(name));
+            }
+            if (match == null) {
+                String noteId = noteIdOf(row);
+                if (noteId != null) {
+                    match = byNoteId.get(AldhaniConfig.lower(noteId));
+                }
+            }
+            copyIdentity(row, match);
+        }
+    }
+
+    private static void fillFromNote(List<Map<String, Object>> rows, String body) {
+        Object parsed;
+        try {
+            parsed = Json.parse(body);
+        } catch (IllegalArgumentException ex) {
+            return;
+        }
+        if (!(parsed instanceof Map<?, ?>)) {
+            return;
+        }
+        Map<String, Object> note = Json.object(parsed);
+        for (Map<String, Object> row : rows) {
+            copyIdentity(row, note);
+        }
+    }
+
+    private static void copyIdentity(Map<String, Object> row, Map<String, Object> source) {
+        if (source == null) {
+            return;
+        }
+        String unid = Json.string(source.get("unid"));
+        if (unid != null && !unid.isBlank()) {
+            row.put("unid", unid);
+        }
+        if (noteIdOf(row) == null) {
+            String noteId = noteIdOf(source);
+            if (noteId != null) {
+                row.put("noteId", noteId);
+            }
+        }
+    }
+
+    private static String noteIdOf(Map<String, Object> row) {
+        String noteId = Json.string(row.get("noteId"));
+        if (noteId == null) {
+            noteId = Json.string(row.get("noteid"));
+        }
+        if (noteId == null || noteId.isBlank()) {
+            return null;
+        }
+        return noteId;
     }
 
     private String createDatabase(Map<String, Object> arguments) {
