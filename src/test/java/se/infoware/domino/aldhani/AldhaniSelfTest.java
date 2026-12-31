@@ -1,5 +1,10 @@
 package se.infoware.domino.aldhani;
 
+import java.io.BufferedReader;
+import java.io.PrintWriter;
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -7,6 +12,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
 
 public final class AldhaniSelfTest {
     public static void main(String[] args) throws Exception {
@@ -33,6 +40,7 @@ public final class AldhaniSelfTest {
         rejectsAnOversizedPart();
         cancelsARunningCall();
         issuesAnOauthBearer();
+        checksTheMcpServlet();
         placesDesignInPackageExplorer();
         syncsExportedDesign();
         inventoriesDesignWithoutDxl();
@@ -1116,21 +1124,30 @@ public final class AldhaniSelfTest {
         expect(true, location.startsWith("http://127.0.0.1/cb?"));
         OauthStore.Access access = store.exchangeCode("aldhani", "http://127.0.0.1/cb", code, verifier,
                 "https://domino.example/oauth", "https://domino.example");
-        expect(true, store.accessValid(access.accessToken()));
+        expect(true, store.accessValid(access.accessToken(), "https://domino.example/oauth", "https://domino.example"));
+        expect(false, store.accessValid(access.accessToken(), "https://other.example/oauth", "https://domino.example"));
+        expect(false, store.accessValid(access.accessToken(), "https://domino.example/oauth", "https://other.example"));
         long now = java.time.Instant.now().getEpochSecond();
         Map<String, Object> claims = Jwt.verify(keys.getPublic(), access.accessToken(), now);
         expect(true, Json.string(claims.get("scope")).contains("aldhani"));
         expect(true, Json.string(claims.get("scope")).contains("Domino.user.all"));
+        expect("https://domino.example/oauth", claims.get("iss"));
         Map<String, Object> future = new LinkedHashMap<>();
         future.put("scope", "aldhani");
+        future.put("iss", "https://domino.example/oauth");
+        future.put("aud", List.of("https://domino.example", "https://domino.example/mcp"));
         future.put("exp", now + 600);
         future.put("nbf", now + 3600);
-        expect(false, store.accessValid(Jwt.sign(keys.getPrivate(), "test", future)));
+        expect(false, store.accessValid(Jwt.sign(keys.getPrivate(), "test", future),
+                "https://domino.example/oauth", "https://domino.example"));
         Map<String, Object> expired = new LinkedHashMap<>();
         expired.put("scope", "aldhani");
+        expired.put("iss", "https://domino.example/oauth");
+        expired.put("aud", List.of("https://domino.example", "https://domino.example/mcp"));
         expired.put("exp", now - 10);
         expired.put("nbf", now - 40);
-        expect(false, store.accessValid(Jwt.sign(keys.getPrivate(), "test", expired)));
+        expect(false, store.accessValid(Jwt.sign(keys.getPrivate(), "test", expired),
+                "https://domino.example/oauth", "https://domino.example"));
         try {
             store.parkAuthorize("aldhani", "http://127.0.0.1/cb", challenge, "plain", "s");
             throw new AssertionError("PKCE plain was accepted");
@@ -1178,7 +1195,7 @@ public final class AldhaniSelfTest {
         expect("invalid_request", OauthStore.errorBody("redirect_uri is not allowed").get("error"));
 
         OauthStore.Access renewed = store.refresh(access.refreshToken(), "https://domino.example/oauth", "https://domino.example");
-        expect(true, store.accessValid(renewed.accessToken()));
+        expect(true, store.accessValid(renewed.accessToken(), "https://domino.example/oauth", "https://domino.example"));
         try {
             store.refresh(access.refreshToken(), "https://domino.example/oauth", "https://domino.example");
             throw new AssertionError("refresh token was reused");
@@ -1191,7 +1208,7 @@ public final class AldhaniSelfTest {
         char flipped = current == 'A' ? 'B' : 'A';
         String damaged = token.substring(0, signature) + flipped + token.substring(signature + 1);
         expect(false, damaged.equals(token));
-        expect(false, store.accessValid(damaged));
+        expect(false, store.accessValid(damaged, "https://domino.example/oauth", "https://domino.example"));
 
         String registered = store.register(List.of("https://client.example/callback"));
         expect(true, registered.length() > 10);
@@ -2072,6 +2089,155 @@ public final class AldhaniSelfTest {
             this.contentType = contentType;
             return "{\"status\":\"upload complete\"}";
         }
+    }
+
+    private static void checksTheMcpServlet() throws Exception {
+        Path config = Files.createTempFile("aldhani-servlet-", ".json");
+        Files.writeString(config, """
+                {
+                  "kyberBaseUrl": "https://domino.example",
+                  "kyberUser": "reader",
+                  "kyberPassword": "secret",
+                  "bearerToken": "token",
+                  "allowedNsf": ["aldhanitest.nsf"],
+                  "publicBaseUrl": "https://domino.example"
+                }""");
+        String previous = System.getProperty("aldhani.config");
+        System.setProperty("aldhani.config", config.toString());
+        try {
+            TestMcpServlet servlet = new TestMcpServlet();
+            servlet.init();
+            FakeHttp get = new FakeHttp("GET", null, Map.of());
+            servlet.get(get.request, get.response);
+            expect(405, get.status);
+
+            FakeHttp missingType = new FakeHttp("POST", "{}", Map.of("Accept", "application/json"));
+            servlet.post(missingType.request, missingType.response);
+            expect(415, missingType.status);
+
+            FakeHttp anonymous = new FakeHttp("POST", "{}", Map.of(
+                    "Accept", "application/json",
+                    "Content-Type", "application/json"));
+            servlet.post(anonymous.request, anonymous.response);
+            expect(401, anonymous.status);
+            expect(true, anonymous.header("WWW-Authenticate").contains("Aldhani"));
+
+            FakeHttp ping = new FakeHttp("POST",
+                    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}",
+                    Map.of(
+                            "Accept", "application/json",
+                            "Content-Type", "application/json; charset=utf-8",
+                            "Authorization", "Aldhani token"));
+            servlet.post(ping.request, ping.response);
+            ping.capture();
+            expect(200, ping.status);
+            expect(true, ping.body.contains("\"result\""));
+
+            FakeHttp huge = new FakeHttp("POST", "x".repeat(1_000_001), Map.of(
+                    "Accept", "application/json",
+                    "Content-Type", "application/json",
+                    "Authorization", "Aldhani token"));
+            servlet.post(huge.request, huge.response);
+            expect(413, huge.status);
+        } finally {
+            if (previous == null) {
+                System.clearProperty("aldhani.config");
+            } else {
+                System.setProperty("aldhani.config", previous);
+            }
+            Files.deleteIfExists(config);
+            Files.deleteIfExists(config.resolveSibling("aldhani-oauth.pem"));
+        }
+    }
+
+    private static final class TestMcpServlet extends McpServlet {
+        void get(HttpServletRequest request, HttpServletResponse response) throws Exception {
+            doGet(request, response);
+        }
+
+        void post(HttpServletRequest request, HttpServletResponse response) throws Exception {
+            doPost(request, response);
+        }
+    }
+
+    private static final class FakeHttp {
+        final Map<String, String> headers = new LinkedHashMap<>();
+        final StringWriter bodyWriter = new StringWriter();
+        final HttpServletRequest request;
+        final HttpServletResponse response;
+        int status = 200;
+        String body = "";
+
+        FakeHttp(String method, String requestBody, Map<String, String> requestHeaders) {
+            headers.putAll(requestHeaders);
+            String payload = requestBody == null ? "" : requestBody;
+            request = (HttpServletRequest) Proxy.newProxyInstance(
+                    HttpServletRequest.class.getClassLoader(),
+                    new Class<?>[] {HttpServletRequest.class},
+                    (proxy, invoked, args) -> switch (invoked.getName()) {
+                        case "getMethod" -> method;
+                        case "getHeader" -> headers.get(String.valueOf(args[0]));
+                        case "getServerName" -> "domino.example";
+                        case "getServerPort" -> 443;
+                        case "getScheme" -> "https";
+                        case "isSecure" -> true;
+                        case "getContentType" -> headers.get("Content-Type");
+                        case "getReader" -> new BufferedReader(new StringReader(payload));
+                        case "setCharacterEncoding" -> null;
+                        case "getCookies" -> null;
+                        default -> defaultValue(invoked.getReturnType());
+                    });
+            response = (HttpServletResponse) Proxy.newProxyInstance(
+                    HttpServletResponse.class.getClassLoader(),
+                    new Class<?>[] {HttpServletResponse.class},
+                    (proxy, invoked, args) -> {
+                        switch (invoked.getName()) {
+                            case "setStatus" -> status = (Integer) args[0];
+                            case "sendError" -> status = (Integer) args[0];
+                            case "setHeader" -> headers.put(String.valueOf(args[0]), String.valueOf(args[1]));
+                            case "addHeader" -> {
+                                String name = String.valueOf(args[0]);
+                                String value = String.valueOf(args[1]);
+                                String existing = headers.get(name);
+                                headers.put(name, existing == null ? value : existing + ", " + value);
+                            }
+                            case "setCharacterEncoding", "setContentType" -> {
+                            }
+                            case "getWriter" -> {
+                                return new PrintWriter(bodyWriter, true);
+                            }
+                            default -> {
+                                return defaultValue(invoked.getReturnType());
+                            }
+                        }
+                        return defaultValue(invoked.getReturnType());
+                    });
+        }
+
+        String header(String name) {
+            String value = headers.get(name);
+            return value == null ? "" : value;
+        }
+
+        void capture() {
+            body = bodyWriter.toString();
+        }
+    }
+
+    private static Object defaultValue(Class<?> type) {
+        if (!type.isPrimitive()) {
+            return null;
+        }
+        if (type == boolean.class) {
+            return false;
+        }
+        if (type == int.class) {
+            return 0;
+        }
+        if (type == long.class) {
+            return 0L;
+        }
+        return 0;
     }
 
     private static final class RecordingKyber implements KyberExchange {

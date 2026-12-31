@@ -190,7 +190,11 @@ public class McpServlet extends HttpServlet {
                 expected.getBytes(StandardCharsets.UTF_8))) {
             return true;
         }
-        return presented.indexOf('.') > 0 && OauthStore.open(configFile).accessValid(presented);
+        if (presented.indexOf('.') <= 0) {
+            return false;
+        }
+        String origin = PublicOrigin.of(request, configuredOrigin());
+        return OauthStore.open(configFile).accessValid(presented, origin + "/oauth", origin);
     }
 
     private String configuredOrigin() {

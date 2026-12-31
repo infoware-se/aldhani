@@ -1,11 +1,12 @@
 # Calls the running Aldhani servlet and checks the aldhanitest.nsf sandbox.
 param(
-    [string]$Url = "https://dantooine.oninfoware.local/mcp",
+    [string]$Url = $(if ($env:ALDHANI_MCP_URL) { $env:ALDHANI_MCP_URL } else { "" }),
     [string]$Config = "C:\Domino\Data\aldhani.json"
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
+if (-not $Url) { throw "Pass -Url or set ALDHANI_MCP_URL to the running /mcp endpoint" }
 if (-not (Test-Path -LiteralPath $Config)) { throw "Config was not found: $Config" }
 
 $servlet = [string](& (Join-Path $root "tools\resolve-servlet-jar.ps1") | Select-Object -Last 1)

@@ -28,7 +28,7 @@ $bundle = Join-Path $root "target\infoware-aldhani-$version.jar"
 & $jar cfm $bundle (Join-Path $root "src\main\resources\META-INF\MANIFEST.MF") -C $classes .
 if ($LASTEXITCODE -ne 0) { throw "bundle jar failed" }
 
-$runCp = "$testClasses;$classes"
+$runCp = "$testClasses;$classes;$servlet"
 & $java -cp $runCp se.infoware.domino.aldhani.AldhaniSelfTest
 if ($LASTEXITCODE -ne 0) { throw "self-test failed" }
 Write-Host "built $bundle"

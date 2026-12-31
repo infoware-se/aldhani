@@ -237,14 +237,39 @@ final class OauthStore {
         return issue(stored.subject, issuer, audience);
     }
 
-    boolean accessValid(String token) {
+    boolean accessValid(String token, String issuer, String audience) {
         try {
             Map<String, Object> claims = Jwt.verify(keys.getPublic(), token, Instant.now().getEpochSecond());
             String scope = Json.string(claims.get("scope"));
-            return scope != null && scope.contains(SCOPE);
+            if (scope == null || !scope.contains(SCOPE)) {
+                return false;
+            }
+            if (issuer == null || !issuer.equals(Json.string(claims.get("iss")))) {
+                return false;
+            }
+            return audienceMatches(claims.get("aud"), audience);
         } catch (IllegalArgumentException ex) {
             return false;
         }
+    }
+
+    private static boolean audienceMatches(Object aud, String audience) {
+        if (audience == null || audience.isBlank()) {
+            return false;
+        }
+        String resource = audience + "/mcp";
+        if (aud instanceof String text) {
+            return audience.equals(text) || resource.equals(text);
+        }
+        if (aud instanceof List<?> list) {
+            for (Object item : list) {
+                String text = Json.string(item);
+                if (audience.equals(text) || resource.equals(text)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** OAuth error object. A known code is the error; any other message is invalid_request. */
