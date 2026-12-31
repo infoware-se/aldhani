@@ -39,6 +39,7 @@ public final class AldhaniSelfTest {
         createsAnAllowlistedDatabase();
         createsANewNsfAndKeepsDesigning();
         deletesAnAllowlistedDatabaseWhenAsked();
+        importsAFullDesignIntoAnAllowlistedNsf();
         System.out.println("aldhani self-test ok");
     }
 
@@ -192,7 +193,7 @@ public final class AldhaniSelfTest {
         DesignTools tools = new DesignTools(writable(), kyber);
         expect(true, tools.writesEnabled());
         expect(false, tools.aclWritesEnabled());
-        expect(36, tools.names().size());
+        expect(37, tools.names().size());
 
         expect(false, tools.call("create_design", Map.of("type", "form", "name", "Main")).error());
         expect("POST /api/kyber-v1/forms?nsfPath=aldhanitest.nsf&name=Main", kyber.calls.get(kyber.calls.size() - 1));
@@ -238,7 +239,7 @@ public final class AldhaniSelfTest {
         McpProtocol.HttpReply listed = protocol.handle("""
                 {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
         List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
-        expect(36, definitions.size());
+        expect(37, definitions.size());
         Map<String, Object> delete = null;
         Map<String, Object> validate = null;
         for (Object raw : definitions) {
@@ -272,7 +273,7 @@ public final class AldhaniSelfTest {
                   "allowAclWrite": true
                 }"""), kyber);
         expect(true, tools.aclWritesEnabled());
-        expect(40, tools.names().size());
+        expect(41, tools.names().size());
 
         expect(false, tools.call("set_acl_entry", Map.of(
                 "name", "Alice", "level", "editor", "flags", List.of("person"), "roles", List.of("[App]"))).error());
@@ -312,7 +313,7 @@ public final class AldhaniSelfTest {
         McpProtocol.HttpReply listed = protocol.handle("""
                 {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
         List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
-        expect(40, definitions.size());
+        expect(41, definitions.size());
     }
 
     private static void wrapsKyberHelpers() {
@@ -1209,7 +1210,7 @@ public final class AldhaniSelfTest {
         RecordingKyber off = new RecordingKyber();
         DesignTools writesOnly = new DesignTools(writable(), off);
         expect(false, writesOnly.databaseDeletesEnabled());
-        expect(36, writesOnly.names().size());
+        expect(37, writesOnly.names().size());
         expect(true, writesOnly.call("delete_database", Map.of()).error());
         expect(0, off.calls.size());
 
@@ -1240,7 +1241,7 @@ public final class AldhaniSelfTest {
                   "allowDatabaseDelete": true
                 }"""), kyber);
         expect(true, tools.databaseDeletesEnabled());
-        expect(37, tools.names().size());
+        expect(38, tools.names().size());
         expect(false, tools.call("delete_database", Map.of("nsfPath", "throwaway.nsf")).error());
         expect("DELETE /api/kyber-v1/database?nsfPath=throwaway.nsf", kyber.calls.get(kyber.calls.size() - 1));
         expect(true, tools.allowedNsf().stream().anyMatch(path -> path.equalsIgnoreCase("throwaway.nsf")));
@@ -1268,7 +1269,7 @@ public final class AldhaniSelfTest {
         McpProtocol.HttpReply listed = protocol.handle("""
                 {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
         List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
-        expect(37, definitions.size());
+        expect(38, definitions.size());
         Map<String, Object> delete = null;
         for (Object raw : definitions) {
             Map<String, Object> tool = Json.object(raw);
@@ -1278,6 +1279,54 @@ public final class AldhaniSelfTest {
         }
         expect(true, delete != null);
         expect(Boolean.TRUE, Json.object(delete.get("annotations")).get("destructiveHint"));
+    }
+
+    private static void importsAFullDesignIntoAnAllowlistedNsf() {
+        RecordingKyber kyber = new RecordingKyber();
+        kyber.reply = "{\"success\":true,\"imported\":1,\"nsfPath\":\"aldhanitest.nsf\"}";
+        DesignTools tools = new DesignTools(writable(), kyber);
+        expect(false, tools.call("import_design", Map.of(
+                "elements", List.of(Map.of(
+                        "type", "form",
+                        "name", "Main",
+                        "dxlParts", List.of("<form", " name='Main'/>"))),
+                "compile", false,
+                "dbTitle", "Imported",
+                "encryption", "none")).error());
+        expect("PUT /api/kyber-v1/import?nsfPath=aldhanitest.nsf&dbTitle=Imported&compile=false&encryption=none",
+                kyber.calls.get(kyber.calls.size() - 1));
+        expect("application/json; charset=utf-8", kyber.contentType);
+        expect(true, kyber.body.contains("\"dxl\":\"<form name='Main'/>\""));
+
+        expect(false, tools.call("import_design", Map.of(
+                "dxlParts", List.of(
+                        "{\"elements\":[{\"type\":\"form\",\"name\":\"Main\",",
+                        "\"dxl\":\"<form name='Main'/>\"}]}"))).error());
+        expect("PUT /api/kyber-v1/import?nsfPath=aldhanitest.nsf",
+                kyber.calls.get(kyber.calls.size() - 1));
+
+        expect(true, tools.call("import_design", Map.of(
+                "nsfPath", "secret.nsf",
+                "elements", List.of(Map.of("type", "form", "name", "Main", "dxl", "<form/>")))).error());
+        expect(true, tools.call("import_design", Map.of(
+                "nsfPath", "../escape.nsf",
+                "elements", List.of(Map.of("type", "form", "name", "Main", "dxl", "<form/>")))).error());
+        expect(true, new DesignTools(sample(), kyber).call("import_design", Map.of(
+                "elements", List.of(Map.of("type", "form", "name", "Main", "dxl", "<form/>")))).error());
+
+        McpProtocol protocol = new McpProtocol(tools);
+        McpProtocol.HttpReply listed = protocol.handle("""
+                {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
+        List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
+        Map<String, Object> imported = null;
+        for (Object raw : definitions) {
+            Map<String, Object> tool = Json.object(raw);
+            if ("import_design".equals(tool.get("name"))) {
+                imported = tool;
+            }
+        }
+        expect(true, imported != null);
+        expect(Boolean.TRUE, Json.object(imported.get("annotations")).get("destructiveHint"));
     }
 
     private static void syncsExportedDesign() throws Exception {
