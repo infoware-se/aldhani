@@ -60,7 +60,13 @@ public class OauthServlet extends HttpServlet {
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {
         String path = path(request);
         request.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        Map<String, String> form = formBody(read(request), request.getContentType());
+        Map<String, String> form;
+        try {
+            form = formBody(read(request), request.getContentType());
+        } catch (BodyTooLarge ex) {
+            response.sendError(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
+            return;
+        }
         try {
             if (path.endsWith("/authorize")) {
                 OauthStore.PendingAuthorize pending = store().takePending(form.get("ticket"));
@@ -303,7 +309,7 @@ public class OauthServlet extends HttpServlet {
             int count;
             while ((count = reader.read(buffer)) >= 0) {
                 if (body.length() + count > MAX_BODY) {
-                    throw new IOException("OAuth body is too large");
+                    throw new BodyTooLarge("OAuth body is too large");
                 }
                 body.append(buffer, 0, count);
             }

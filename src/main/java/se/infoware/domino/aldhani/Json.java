@@ -17,14 +17,18 @@ final class Json {
     }
 
     static Object parse(String text) {
-        Json parser = new Json(text);
-        parser.skip();
-        Object value = parser.value();
-        parser.skip();
-        if (parser.index != text.length()) {
-            throw new IllegalArgumentException("Trailing data in JSON");
+        try {
+            Json parser = new Json(text);
+            parser.skip();
+            Object value = parser.value();
+            parser.skip();
+            if (parser.index != text.length()) {
+                throw new IllegalArgumentException("Trailing data in JSON");
+            }
+            return value;
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Bad number");
         }
-        return value;
     }
 
     @SuppressWarnings("unchecked")
@@ -220,8 +224,12 @@ final class Json {
                     if (index + 4 > text.length()) {
                         throw new IllegalArgumentException("Bad unicode escape");
                     }
-                    int code = Integer.parseInt(text.substring(index, index + 4), 16);
-                    out.append((char) code);
+                    try {
+                        int code = Integer.parseInt(text.substring(index, index + 4), 16);
+                        out.append((char) code);
+                    } catch (NumberFormatException ex) {
+                        throw new IllegalArgumentException("Bad unicode escape");
+                    }
                     index += 4;
                 }
                 default -> throw new IllegalArgumentException("Bad escape");
@@ -269,7 +277,12 @@ final class Json {
         }
         String raw = text.substring(start, index);
         if (fractional) {
-            double value = Double.parseDouble(raw);
+            double value;
+            try {
+                value = Double.parseDouble(raw);
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("Bad number");
+            }
             if (!Double.isFinite(value)) {
                 throw new IllegalArgumentException("Number is out of range");
             }

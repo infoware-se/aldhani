@@ -6,7 +6,7 @@ Coding rules live in [CODING_STANDARDS.md](CODING_STANDARDS.md). Public product 
 
 ## Development
 
-- JDK 21 and a Domino HTTP install with the PVC servlet API (see `build.ps1`), or set `ALDHANI_SERVLET_JAR` to a `javax.servlet-api` jar for CI-style builds.
+- JDK 21 and a Domino HTTP install with the PVC servlet API (`build.ps1` picks the newest `com.ibm.pvc.servlet_*.jar`), or set `ALDHANI_SERVLET_JAR` to a `javax.servlet-api` jar for CI-style builds.
 - Kyber on DRAPI for live smoke tests (`smoke.ps1`).
 
 ```powershell
@@ -36,7 +36,7 @@ Coding rules live in [CODING_STANDARDS.md](CODING_STANDARDS.md). Public product 
 ## Related
 
 - Design API: [Kyber](https://github.com/infoware-se/kyber) — design routes and DXL (not MCP policy)
-- Deploy / ops: [Yavin](https://github.com/infoware-se/yavin) — host pins, install, post-deploy smoke (not MCP tools)
+- Deploy / ops: Yavin (Infoware private repository) — host pins, install, post-deploy smoke (not MCP tools)
 - Coding standards: [CODING_STANDARDS.md](CODING_STANDARDS.md)
 - Public product standard: [PUBLIC_STANDARDS.md](PUBLIC_STANDARDS.md)
 - Security reports: [SECURITY.md](SECURITY.md)

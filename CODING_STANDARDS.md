@@ -24,7 +24,7 @@ Comments, commit messages, and documentation are English.
 - Design writes go through Kyber. Aldhani does not grow a second DXL writer.
 - Fail closed: writes stay off unless `allowWrite` is true. ACL replace, database delete, and agent run each have their own flag.
 - Every NSF argument stays inside `allowedNsf` and, for writes, `writeNsf`.
-- JSON parse rejects nesting deeper than 64. OAuth HTML escapes ticket and error text. Config-path log lines strip CR and LF.
+- JSON parse rejects nesting deeper than 64, non-finite numbers, overflowing integers, and bad unicode escapes. OAuth HTML escapes ticket and error text. Config-path log lines strip CR and LF. MCP POST requires `Content-Type: application/json`.
 - CI `spotbugs` runs SpotBugs 4.9.3 with Find Security Bugs 1.14.0. CodeQL scans `java` and `actions`.
 
 **Goal**

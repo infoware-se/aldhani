@@ -45,18 +45,25 @@ final class Jwt {
         }
         Object parsed = Json.parse(new String(decode(parts[1]), StandardCharsets.UTF_8));
         Map<String, Object> claims = Json.object(parsed);
-        long exp = number(claims.get("exp"));
+        long exp = number(claims.get("exp"), "Token exp is missing");
         if (exp <= nowSeconds) {
             throw new IllegalArgumentException("Token is expired");
+        }
+        Object nbfValue = claims.get("nbf");
+        if (nbfValue != null) {
+            long nbf = number(nbfValue, "Token nbf is invalid");
+            if (nbf > nowSeconds) {
+                throw new IllegalArgumentException("Token is not yet valid");
+            }
         }
         return claims;
     }
 
-    private static long number(Object value) {
+    private static long number(Object value, String missing) {
         if (value instanceof Number number) {
             return number.longValue();
         }
-        throw new IllegalArgumentException("Token exp is missing");
+        throw new IllegalArgumentException(missing);
     }
 
     private static String b64(String text) {

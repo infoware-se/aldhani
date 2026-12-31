@@ -1,5 +1,9 @@
 # Security policy
 
+## Supported versions
+
+Fixes land on the latest GitHub release. Older jars stay available, but they do not receive patches.
+
 ## Reporting a vulnerability
 
 Report a security vulnerability in Aldhani privately:

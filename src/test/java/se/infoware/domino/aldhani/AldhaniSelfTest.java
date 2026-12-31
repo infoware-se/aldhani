@@ -11,6 +11,7 @@ import java.util.Map;
 public final class AldhaniSelfTest {
     public static void main(String[] args) throws Exception {
         jsonRoundTrip();
+        rejectsBrokenJson();
         rejectsUnsafePaths();
         listsOnlyTheSandbox();
         refusesDatabasesOutsideTheAllowlist();
@@ -23,6 +24,7 @@ public final class AldhaniSelfTest {
         wrapsKyberHelpers();
         grantsWritesPerNsf();
         namesAllowlistedPathsWhenNsfIsMissing();
+        remembersSessionNsf();
         readsTypesAndInventoryResources();
         speaksMcp();
         speaksTheCurrentProtocol();
@@ -71,6 +73,28 @@ public final class AldhaniSelfTest {
             throw new AssertionError("non-finite JSON number must be rejected");
         } catch (IllegalArgumentException expected) {
             expect("Number is out of range", expected.getMessage());
+        }
+    }
+
+    private static void rejectsBrokenJson() {
+        rejectsJson("\"\\uZZZZ\"", "Bad unicode escape");
+        rejectsJson("1e", "Bad number");
+        rejectsJson("{\"a\":1} trailing", "Trailing data in JSON");
+        rejectsJson("\"unclosed", "Unclosed string");
+        McpProtocol protocol = new McpProtocol(new DesignTools(sample(), path -> {
+            throw new AssertionError(path);
+        }));
+        McpProtocol.HttpReply parseError = protocol.handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":{\"x\":\"\\uZZZZ\"}}");
+        expect(400, parseError.status());
+        expect(-32700, ((Number) Json.object(Json.object(Json.parse(parseError.body())).get("error")).get("code")).intValue());
+    }
+
+    private static void rejectsJson(String raw, String message) {
+        try {
+            Json.parse(raw);
+            throw new AssertionError("accepted " + raw);
+        } catch (IllegalArgumentException expected) {
+            expect(message, expected.getMessage());
         }
     }
 
@@ -768,6 +792,37 @@ public final class AldhaniSelfTest {
         expect(true, result.text().contains("app.nsf"));
     }
 
+    private static void remembersSessionNsf() {
+        AldhaniConfig config = AldhaniConfig.parse("""
+                {
+                  "kyberBaseUrl": "https://domino.example",
+                  "kyberUser": "reader",
+                  "kyberPassword": "secret",
+                  "bearerToken": "token",
+                  "allowedNsf": ["aldhanitest.nsf", "app.nsf"]
+                }""");
+        List<String> seen = new ArrayList<>();
+        McpProtocol protocol = new McpProtocol(new DesignTools(config, path -> {
+            seen.add(path);
+            return "{\"Forms\":[\"Main\"]}";
+        }));
+        McpProtocol.HttpReply missing = protocol.handle("""
+                {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_design","arguments":{"type":"form"}}}""", "sess-a");
+        expect(Boolean.TRUE, Json.object(Json.object(Json.parse(missing.body())).get("result")).get("isError"));
+        McpProtocol.HttpReply first = protocol.handle("""
+                {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_design","arguments":{"type":"form","nsfPath":"app.nsf"}}}""", "sess-a");
+        expect(Boolean.FALSE, Json.object(Json.object(Json.parse(first.body())).get("result")).get("isError"));
+        McpProtocol.HttpReply remembered = protocol.handle("""
+                {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_design","arguments":{"type":"form"}}}""", "sess-a");
+        expect(Boolean.FALSE, Json.object(Json.object(Json.parse(remembered.body())).get("result")).get("isError"));
+        expect(true, seen.get(0).contains("nsfPath=app.nsf"));
+        expect(true, seen.get(1).contains("nsfPath=app.nsf"));
+        McpProtocol.HttpReply otherSession = protocol.handle("""
+                {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_design","arguments":{"type":"form"}}}""", "sess-b");
+        expect(Boolean.TRUE, Json.object(Json.object(Json.parse(otherSession.body())).get("result")).get("isError"));
+        expect(2, seen.size());
+    }
+
     private static void readsTypesAndInventoryResources() {
         McpProtocol protocol = new McpProtocol(new DesignTools(sample(), path -> {
             if (path.startsWith("/api/kyber-v1/export")) {
@@ -834,9 +889,16 @@ public final class AldhaniSelfTest {
         expect(true, McpProtocol.supports("2025-11-25"));
         expect(true, HttpGuard.protocolHeaderOk(null));
         expect(false, HttpGuard.protocolHeaderOk("1999-01-01"));
-        expect(true, HttpGuard.originAllowed(null, "dantooine.oninfoware.local"));
-        expect(true, HttpGuard.originAllowed("https://dantooine.oninfoware.local", "dantooine.oninfoware.local"));
-        expect(false, HttpGuard.originAllowed("https://evil.example", "dantooine.oninfoware.local"));
+        expect(true, HttpGuard.originAllowed(null, "domino.example"));
+        expect(true, HttpGuard.originAllowed("https://domino.example", "domino.example"));
+        expect(true, HttpGuard.originAllowed("http://localhost", "domino.example"));
+        expect(true, HttpGuard.originAllowed("http://127.0.0.1", "domino.example"));
+        expect(true, HttpGuard.originAllowed("http://[::1]", "domino.example"));
+        expect(false, HttpGuard.originAllowed("https://evil.example", "domino.example"));
+        expect(true, HttpGuard.jsonContentType("application/json"));
+        expect(true, HttpGuard.jsonContentType("application/json; charset=utf-8"));
+        expect(false, HttpGuard.jsonContentType(null));
+        expect(false, HttpGuard.jsonContentType("text/plain"));
 
         McpProtocol protocol = new McpProtocol(new DesignTools(sample(), path -> "{\"databases\":[]}"));
         McpProtocol.HttpReply latest = protocol.handle("""
@@ -1055,9 +1117,26 @@ public final class AldhaniSelfTest {
         OauthStore.Access access = store.exchangeCode("aldhani", "http://127.0.0.1/cb", code, verifier,
                 "https://domino.example/oauth", "https://domino.example");
         expect(true, store.accessValid(access.accessToken()));
-        Map<String, Object> claims = Jwt.verify(keys.getPublic(), access.accessToken(), java.time.Instant.now().getEpochSecond());
+        long now = java.time.Instant.now().getEpochSecond();
+        Map<String, Object> claims = Jwt.verify(keys.getPublic(), access.accessToken(), now);
         expect(true, Json.string(claims.get("scope")).contains("aldhani"));
         expect(true, Json.string(claims.get("scope")).contains("Domino.user.all"));
+        Map<String, Object> future = new LinkedHashMap<>();
+        future.put("scope", "aldhani");
+        future.put("exp", now + 600);
+        future.put("nbf", now + 3600);
+        expect(false, store.accessValid(Jwt.sign(keys.getPrivate(), "test", future)));
+        Map<String, Object> expired = new LinkedHashMap<>();
+        expired.put("scope", "aldhani");
+        expired.put("exp", now - 10);
+        expired.put("nbf", now - 40);
+        expect(false, store.accessValid(Jwt.sign(keys.getPrivate(), "test", expired)));
+        try {
+            store.parkAuthorize("aldhani", "http://127.0.0.1/cb", challenge, "plain", "s");
+            throw new AssertionError("PKCE plain was accepted");
+        } catch (IllegalArgumentException expected) {
+            expect("code_challenge must be S256", expected.getMessage());
+        }
         try {
             store.exchangeCode("aldhani", "http://127.0.0.1/cb", code, verifier, "https://domino.example/oauth", "https://domino.example");
             throw new AssertionError("authorization code was reused");

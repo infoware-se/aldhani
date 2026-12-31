@@ -1,10 +1,7 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $version = "0.1.25"
-$servlet = $env:ALDHANI_SERVLET_JAR
-if (-not $servlet) {
-    $servlet = "C:\Domino\osgi\rcp\eclipse\plugins\com.ibm.pvc.servlet_2.5.0.20260601-1307.jar"
-}
+$servlet = [string](& (Join-Path $root "tools\resolve-servlet-jar.ps1") | Select-Object -Last 1)
 $javac = "C:\Domino\jvm\bin\javac.exe"
 $jar = "C:\Domino\jvm\bin\jar.exe"
 $java = "C:\Domino\jvm\bin\java.exe"
