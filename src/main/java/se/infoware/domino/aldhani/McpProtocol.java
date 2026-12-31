@@ -292,6 +292,7 @@ final class McpProtocol {
                 "Returns one design element or one database note, including its DXL. "
                         + "Pass type and name (or type alone for a database note), "
                         + "or look up by unid or noteId without type. "
+                        + "launchsettings is a database note read from the Kyber export. "
                         + "For acl, Kyber also returns structured entries and roles beside dxl. "
                         + "Names with parentheses use Kyber's /named route automatically.",
                 Map.of(

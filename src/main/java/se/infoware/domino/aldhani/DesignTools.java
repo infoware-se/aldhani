@@ -19,6 +19,7 @@ final class DesignTools {
             "applicationproperties",
             "databasescript",
             "dbicon",
+            "launchsettings",
             "using",
             "xspproperties");
     private static final Set<String> FILE_TYPES = Set.of(
@@ -609,6 +610,9 @@ final class DesignTools {
             if (present(arguments, "name")) {
                 throw new IllegalArgumentException(kind.path + " has no element name");
             }
+            if ("launchsettings".equals(kind.path)) {
+                return page(readLaunchSettings(nsf(arguments), true), arguments);
+            }
             return page(kyber.get("/api/kyber-v1/" + kind.path + "?" + KyberClient.query("nsfPath", nsf(arguments))), arguments);
         }
         String name = required(arguments, "name");
@@ -673,6 +677,12 @@ final class DesignTools {
             }
         } else {
             DesignKind kind = resolve(required(arguments, "type"));
+            if ("launchsettings".equals(kind.path)) {
+                if (present(arguments, "name")) {
+                    throw new IllegalArgumentException(kind.path + " has no element name");
+                }
+                return page(readLaunchSettings(nsf(arguments), Boolean.TRUE.equals(arguments.get("includeDxl"))), arguments);
+            }
             query += "&" + KyberClient.query("type", kyberType(kind.path));
             if (kind.singleton) {
                 if (present(arguments, "name")) {
@@ -1125,6 +1135,52 @@ final class DesignTools {
     }
 
     /**
+     * Kyber exports launch settings from the workspace icon note and has no {@code /launchsettings}
+     * collection. Read the same DXL {@code export_design} already returns.
+     */
+    private String readLaunchSettings(String nsf, boolean includeDxl) {
+        Map<String, Object> element = launchSettingsElement(nsf);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("type", "launchsettings");
+        String noteId = noteIdOf(element);
+        if (noteId != null) {
+            result.put("noteId", noteId);
+        }
+        String unid = Json.string(element.get("unid"));
+        if (unid != null && !unid.isBlank()) {
+            result.put("unid", unid);
+        }
+        if (includeDxl) {
+            String dxl = Json.string(element.get("dxl"));
+            if (dxl == null || dxl.isBlank()) {
+                throw new IllegalArgumentException("launchsettings export has no DXL");
+            }
+            result.put("dxl", dxl);
+        }
+        return Json.write(result);
+    }
+
+    private Map<String, Object> launchSettingsElement(String nsf) {
+        String body = kyber.get("/api/kyber-v1/export?" + KyberClient.query("nsfPath", nsf));
+        Map<String, Object> document = Json.object(Json.parse(body));
+        Object raw = document.get("elements");
+        if (!(raw instanceof List<?> elements)) {
+            throw new IllegalArgumentException("Kyber export has no elements");
+        }
+        for (Object item : elements) {
+            if (!(item instanceof Map<?, ?>)) {
+                continue;
+            }
+            Map<String, Object> element = Json.object(item);
+            String type = Json.string(element.get("type"));
+            if (type != null && "launchsettings".equals(AldhaniConfig.lower(type))) {
+                return element;
+            }
+        }
+        throw new IllegalArgumentException("launchsettings not found");
+    }
+
+    /**
      * Kyber export copies {@code unid} from DXL {@code noteinfo}. Some Java, XPages, and resource
      * notes omit that attribute, while {@code list_design} still reads the live UNID. Fill those
      * inventory rows from the typed list, or from {@code get_design} for a database note.
@@ -1158,6 +1214,9 @@ final class DesignTools {
                 continue;
             }
             try {
+                if ("launchsettings".equals(kind.path)) {
+                    continue;
+                }
                 if (kind.singleton) {
                     fillFromNote(group.getValue(), kyber.get("/api/kyber-v1/" + kind.path + "?" + query));
                 } else {

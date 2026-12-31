@@ -301,7 +301,7 @@ A database note is not a collection. Read it with `get_design`.
 Returns one Kyber JSON object, including its DXL.
 
 - For a collection, `name` is the element name. XPages resource paths may contain a slash. `part` reads a large body in pages of raw text. The first page is `0`.
-- For a database note, omit `name`. `type` is one of `about`, `acl`, `applicationproperties`, `databasescript`, `dbicon`, `using`, `xspproperties`.
+- For a database note, omit `name`. `type` is one of `about`, `acl`, `applicationproperties`, `databasescript`, `dbicon`, `launchsettings`, `using`, `xspproperties`. `launchsettings` is the launch DXL from Kyber export; Kyber has no `/launchsettings` collection, so `list_design` asks for `get_design` the same way as the other database notes.
 - Or pass `unid` or `noteId` (not both, and not with `type`/`name`) to call Kyber `GET /lookup`. `includeDxl` defaults to true.
 
 ### export_design

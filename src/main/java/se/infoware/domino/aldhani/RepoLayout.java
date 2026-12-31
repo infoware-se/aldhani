@@ -52,6 +52,7 @@ final class RepoLayout {
         FOLDERS.put("compositecomponent", "CompositeApplications");
         FOLDERS.put("applicationproperties", "AppProperties");
         FOLDERS.put("xspproperties", "AppProperties");
+        FOLDERS.put("launchsettings", "AppProperties");
     }
 
     private RepoLayout() {
