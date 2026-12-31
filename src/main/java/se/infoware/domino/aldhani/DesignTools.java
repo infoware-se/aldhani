@@ -54,6 +54,8 @@ final class DesignTools {
     /** Listed only when {@code allowWrite} and {@code allowAclWrite} are both true. */
     private static final Set<String> ACL_WRITE_NAMES = Set.of(
             "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role");
+    /** Listed only when {@code allowWrite} and {@code allowDatabaseDelete} are both true. */
+    private static final Set<String> DATABASE_DELETE_NAMES = Set.of("delete_database");
     private static final int SKIPPED_DETAIL_LIMIT = 50;
     private static final Set<String> SEARCH_MATCH = Set.of("name", "dxl", "both");
     private static final Set<String> FIELD_TYPES = Set.of("form", "subform");
@@ -170,6 +172,7 @@ final class DesignTools {
                 case "debug_kyber" -> debugKyber();
                 case "create_database" -> createDatabase(arguments);
                 case "create_database_from_template" -> createDatabaseFromTemplate(arguments);
+                case "delete_database" -> deleteDatabase(arguments);
                 case "set_db_title" -> setDbTitle(arguments);
                 case "set_kyber_enabled" -> setKyberEnabled(arguments);
                 case "create_design" -> createDesign(arguments);
@@ -1723,6 +1726,29 @@ final class DesignTools {
         }
     }
 
+    /**
+     * Deletes one allowlisted KyberEnabled NSF. {@code allowDatabaseDelete} is the extra gate
+     * because the call is destructive. The path stays allowlisted, so a later call fails the
+     * same way a missing file does today.
+     */
+    private String deleteDatabase(Map<String, Object> arguments) {
+        KyberExchange writer = databaseDeleteWriter();
+        String nsf = writableNsf(arguments);
+        return finish(nsf, writer.exchange(
+                "DELETE",
+                "/api/kyber-v1/database?" + KyberClient.query("nsfPath", nsf),
+                null,
+                null));
+    }
+
+    private KyberExchange databaseDeleteWriter() {
+        writer();
+        if (!config.allowDatabaseDelete) {
+            throw new IllegalArgumentException("Aldhani database delete is off");
+        }
+        return client();
+    }
+
     private String setDbTitle(Map<String, Object> arguments) {
         KyberExchange writer = writer();
         String nsf = writableNsf(arguments);
@@ -1980,15 +2006,24 @@ final class DesignTools {
         return config.allowWrite && config.allowAclWrite;
     }
 
+    boolean databaseDeletesEnabled() {
+        return config.allowWrite && config.allowDatabaseDelete;
+    }
+
     Set<String> names() {
         if (!config.allowWrite) {
             return READ_NAMES;
         }
-        if (!config.allowAclWrite) {
+        if (!config.allowAclWrite && !config.allowDatabaseDelete) {
             return WRITE_NAMES;
         }
         Set<String> names = new LinkedHashSet<>(WRITE_NAMES);
-        names.addAll(ACL_WRITE_NAMES);
+        if (config.allowAclWrite) {
+            names.addAll(ACL_WRITE_NAMES);
+        }
+        if (config.allowDatabaseDelete) {
+            names.addAll(DATABASE_DELETE_NAMES);
+        }
         return Set.copyOf(names);
     }
 

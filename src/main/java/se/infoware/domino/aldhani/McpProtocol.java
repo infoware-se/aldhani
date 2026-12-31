@@ -507,7 +507,7 @@ final class McpProtocol {
                             + "Kyber sets the category KyberEnabled and gives the caller Manager. "
                             + "dbTitle sets the database title. An existing file is left unchanged. "
                             + "After a successful create, later calls may use that nsfPath. "
-                            + "Database delete is not a tool.",
+                            + "delete_database is listed only when allowDatabaseDelete is true.",
                     Map.of(
                             "nsfPath", prop("string", "NSF path. A new path-safe name is allowed when allowWrite is true. Defaults to the only allowed database."),
                             "dbTitle", prop("string", "Database title. Omit to use Kyber's default for that path.")),
@@ -519,7 +519,8 @@ final class McpProtocol {
                             + "When allowWrite is true, the target nsfPath may be a new path-safe name. "
                             + "Kyber sets KyberEnabled and gives the caller Manager. "
                             + "templateNsfPath is path-safe but need not be allowlisted. "
-                            + "An existing target responds as a conflict. Database delete is not a tool.",
+                            + "An existing target responds as a conflict. "
+                            + "delete_database is listed only when allowDatabaseDelete is true.",
                     Map.of(
                             "nsfPath", prop("string", "Target NSF path. A new path-safe name is allowed when allowWrite is true."),
                             "templateNsfPath", prop("string", "Source template NSF/NTF path."),
@@ -527,6 +528,18 @@ final class McpProtocol {
                             "encryption", prop("string", "none, simple, medium, strong, aes128, or aes256.")),
                     List.of("templateNsfPath"),
                     hints(false, false, false)));
+            if (tools.databaseDeletesEnabled()) {
+                definitions.add(tool(
+                        "delete_database",
+                        "Deletes one allowlisted KyberEnabled NSF via Kyber DELETE /database. "
+                                + "Requires allowDatabaseDelete. Path safety, allowedNsf, and writeNsf still apply. "
+                                + "Kyber refuses a database that is not KyberEnabled, and refuses KeepConfig.nsf. "
+                                + "After delete, later calls on that path fail the same way a missing file does.",
+                        Map.of(
+                                "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                        List.of(),
+                        hints(false, true, true)));
+            }
             definitions.add(tool(
                     "set_db_title",
                     "Sets the database title on an allowlisted Kyber-enabled NSF without rewriting applicationproperties.",
@@ -757,7 +770,7 @@ final class McpProtocol {
                     "list_agents_schedule", "compare_inventories", "list_acl_entries",
                     "list_acl_roles" ->
                     designObjectSchema();
-            case "list_templates", "create_database", "create_database_from_template",
+            case "list_templates", "create_database", "create_database_from_template", "delete_database",
                     "set_db_title", "set_kyber_enabled", "recompile_lotusscript", "inherit_design",
                     "create_design", "update_design", "patch_design", "copy_design", "rename_design",
                     "update_content", "import_design_element", "delete_design",
@@ -923,7 +936,8 @@ final class McpProtocol {
                 + "repo_status reports synced trees under repoRoot. "
                 + "When repoRoot is set, a design write or delete refreshes that NSF in the repository, and sync_repo refreshes every NSF in repoNsf. "
                 + "debug_kyber shows the last Kyber path and HTTP status without tokens. "
-                + "Database delete, a full design import, and a bulk ACL DXL replacement are not tools. "
+                + "A full design import and a bulk ACL DXL replacement are not tools. "
+                + "Database delete stays off until allowDatabaseDelete is true. "
                 + "list_acl_entries and list_acl_roles read structured ACL without DXL. "
                 + "Prompts review_design and explain_design say how to read one element. "
                 + "Send the caller token as Authorization: Aldhani or X-Aldhani-Token "
@@ -936,6 +950,11 @@ final class McpProtocol {
                     + "and delete_design change design. "
                     + "Residual notes use type designnote. "
                     + "validate_design writes nothing. Bulk ACL DXL replace remains unavailable.";
+            if (tools.databaseDeletesEnabled()) {
+                writes += " delete_database deletes one allowlisted KyberEnabled NSF when allowDatabaseDelete is true.";
+            } else {
+                writes += " Database delete stays off until allowDatabaseDelete is true.";
+            }
             if (tools.aclWritesEnabled()) {
                 return writes + " set_acl_entry, delete_acl_entry, create_acl_role, and delete_acl_role "
                         + "change ACL entries/roles when allowAclWrite is true.";
@@ -1277,7 +1296,9 @@ final class McpProtocol {
                 yield "Create one design element in " + where
                         + (purpose == null || purpose.isBlank() ? "." : ". Purpose: " + purpose + ".")
                         + " Call validate_design before create_design. "
-                        + "Do not delete a database, import a full design, or replace the ACL.";
+                        + (tools.databaseDeletesEnabled()
+                                ? " Do not import a full design or replace the ACL."
+                                : " Do not delete a database, import a full design, or replace the ACL.");
             }
             default -> throw new IllegalArgumentException("Unknown prompt " + name);
         };
