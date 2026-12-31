@@ -11,7 +11,7 @@ Coding rules live in [CODING_STANDARDS.md](CODING_STANDARDS.md). Public product 
 
 ```powershell
 .\build.ps1
-.\smoke.ps1
+.\smoke.ps1 -Url https://domino.example/mcp
 ```
 
 | Layer | Command | When |
