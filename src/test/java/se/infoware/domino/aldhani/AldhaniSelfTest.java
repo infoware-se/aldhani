@@ -37,6 +37,7 @@ public final class AldhaniSelfTest {
         readsLaunchSettingsFromExport();
         fillsInventoryFromTypedReadsWhenExportSkips();
         createsAnAllowlistedDatabase();
+        createsANewNsfAndKeepsDesigning();
         System.out.println("aldhani self-test ok");
     }
 
@@ -1160,8 +1161,42 @@ public final class AldhaniSelfTest {
         expect("POST /api/kyber-v1/database?nsfPath=aldhanitest.nsf&dbTitle=Smoke",
                 kyber.calls.get(kyber.calls.size() - 1));
         expect(null, kyber.body);
-        expect(true, tools.call("create_database", Map.of("nsfPath", "other.nsf")).error());
         expect(true, new DesignTools(sample(), kyber).call("create_database", Map.of()).error());
+    }
+
+    private static void createsANewNsfAndKeepsDesigning() {
+        RecordingKyber kyber = new RecordingKyber();
+        kyber.reply = "{\"success\":true,\"created\":true,\"nsfPath\":\"aldhani-issue-probe.nsf\"}";
+        DesignTools tools = new DesignTools(writable(), kyber);
+        DesignTools.ToolResult created = tools.call("create_database", Map.of(
+                "nsfPath", "aldhani-issue-probe.nsf", "dbTitle", "Aldhani Issue Probe"));
+        expect(false, created.error());
+        expect("POST /api/kyber-v1/database?nsfPath=aldhani-issue-probe.nsf&dbTitle=Aldhani%20Issue%20Probe",
+                kyber.calls.get(kyber.calls.size() - 1));
+        expect(true, tools.allowedNsf().stream().anyMatch(path -> path.equalsIgnoreCase("aldhani-issue-probe.nsf")));
+        kyber.reply = "{\"Forms\":[\"Main\"]}";
+        DesignTools.ToolResult listed = tools.call("list_design", Map.of(
+                "type", "form", "nsfPath", "aldhani-issue-probe.nsf"));
+        expect(false, listed.error());
+        expect("GET /api/kyber-v1/forms?nsfPath=aldhani-issue-probe.nsf",
+                kyber.calls.get(kyber.calls.size() - 1));
+        expect(true, tools.call("create_database", Map.of("nsfPath", "../escape.nsf")).error());
+        expect(true, tools.call("list_design", Map.of(
+                "type", "form", "nsfPath", "never-created.nsf")).error());
+
+        RecordingKyber existing = new RecordingKyber();
+        existing.reply = "{\"success\":true,\"created\":false,\"nsfPath\":\"secret.nsf\"}";
+        DesignTools gated = new DesignTools(writable(), existing);
+        expect(true, gated.call("create_database", Map.of("nsfPath", "secret.nsf")).error());
+        expect(false, gated.allowedNsf().stream().anyMatch(path -> path.equalsIgnoreCase("secret.nsf")));
+        expect(true, gated.call("list_design", Map.of("type", "form", "nsfPath", "secret.nsf")).error());
+
+        RecordingKyber templated = new RecordingKyber();
+        templated.reply = "{\"success\":true,\"created\":true,\"nsfPath\":\"from-template.nsf\"}";
+        DesignTools fromTemplate = new DesignTools(writable(), templated);
+        expect(false, fromTemplate.call("create_database_from_template", Map.of(
+                "nsfPath", "from-template.nsf", "templateNsfPath", "mail/template.ntf")).error());
+        expect(true, fromTemplate.allowedNsf().stream().anyMatch(path -> path.equalsIgnoreCase("from-template.nsf")));
     }
 
     private static void syncsExportedDesign() throws Exception {

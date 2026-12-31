@@ -1626,22 +1626,26 @@ final class DesignTools {
 
     private String createDatabase(Map<String, Object> arguments) {
         KyberExchange writer = writer();
-        String nsf = writableNsf(arguments);
+        String nsf = creatableNsf(arguments);
+        boolean alreadyAllowed = config.allows(nsf);
         String query = KyberClient.query("nsfPath", nsf);
         String title = Json.string(arguments.get("dbTitle"));
         if (title != null && !title.isBlank()) {
             query += "&" + KyberClient.query("dbTitle", title.trim());
         }
-        return finish(nsf, writer.exchange(
+        String body = writer.exchange(
                 "POST",
                 "/api/kyber-v1/database?" + query,
                 null,
-                null));
+                null);
+        grantIfCreated(nsf, alreadyAllowed, body);
+        return finish(nsf, body);
     }
 
     private String createDatabaseFromTemplate(Map<String, Object> arguments) {
         KyberExchange writer = writer();
-        String nsf = writableNsf(arguments);
+        String nsf = creatableNsf(arguments);
+        boolean alreadyAllowed = config.allows(nsf);
         String template = AldhaniConfig.normalizeNsf(required(arguments, "templateNsfPath"));
         String query = KyberClient.query("nsfPath", nsf)
                 + "&" + KyberClient.query("templateNsfPath", template);
@@ -1652,11 +1656,71 @@ final class DesignTools {
         if (present(arguments, "encryption")) {
             query += "&" + KyberClient.query("encryption", Json.string(arguments.get("encryption")));
         }
-        return finish(nsf, writer.exchange(
+        String body = writer.exchange(
                 "POST",
                 "/api/kyber-v1/database/fromTemplate?" + query,
                 null,
-                null));
+                null);
+        grantIfCreated(nsf, alreadyAllowed, body);
+        return finish(nsf, body);
+    }
+
+    /**
+     * {@code allowWrite} is the create gate. A new name must still be path-safe. An existing
+     * allowlisted NSF still has to be writable. A name that is not allowlisted is accepted only
+     * for create; later calls can use it after Kyber reports that the file was created.
+     */
+    private String creatableNsf(Map<String, Object> arguments) {
+        if (!config.allowWrite) {
+            throw new IllegalArgumentException("NSF is not writable through Aldhani");
+        }
+        String given = Json.string(arguments.get("nsfPath"));
+        String path = (given == null || given.isBlank()) ? config.onlyNsf() : given;
+        if (path == null) {
+            throw new IllegalArgumentException(
+                    "nsfPath is required when more than one database is allowlisted ("
+                            + String.join(", ", config.allowedNsf) + ")");
+        }
+        String normalized = AldhaniConfig.normalizeNsf(path);
+        if (config.allows(normalized)) {
+            return requireWritable(normalized);
+        }
+        return normalized;
+    }
+
+    private void grantIfCreated(String nsf, boolean alreadyAllowed, String body) {
+        if (alreadyAllowed) {
+            return;
+        }
+        if (!createdNew(body)) {
+            throw new IllegalArgumentException(
+                    "NSF already exists and is not in the Aldhani allowlist: " + nsf);
+        }
+        config.grantCreated(nsf);
+        ActiveConfig.shared().rememberCreated(nsf);
+    }
+
+    private static boolean createdNew(String body) {
+        if (body == null || body.isBlank()) {
+            return false;
+        }
+        try {
+            Object parsed = Json.parse(body);
+            if (!(parsed instanceof Map<?, ?>)) {
+                return false;
+            }
+            Map<String, Object> json = Json.object(parsed);
+            if (Boolean.FALSE.equals(json.get("success"))) {
+                return false;
+            }
+            Object created = json.get("created");
+            if (created instanceof Boolean flag) {
+                return flag;
+            }
+            return Boolean.TRUE.equals(json.get("success"));
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
     }
 
     private String setDbTitle(Map<String, Object> arguments) {
