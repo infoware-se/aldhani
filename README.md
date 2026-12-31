@@ -20,7 +20,7 @@ Comments, commit messages, and documentation are written in English.
 
 An agent needs to work with Domino design through the products Infoware already runs. The agent speaks MCP. Domino is where that endpoint lives, because Domino is the product being worked on and the servlet installs on another Domino server the same way Kyber's jar does. Kyber on DRAPI is the design API, and it stays the only component that creates or updates a design element.
 
-Aldhani translates MCP into Kyber calls and limits which NSF files the agent may ask about. DRAPI can stay on the server. The agent reaches `/mcp` on the HTTP task. `kyberUser` is the identity Kyber sees, for reads and for writes. An ACL replacement is not a tool. Database delete stays off unless `allowDatabaseDelete` is true.
+Aldhani translates MCP into Kyber calls and limits which NSF files the agent may ask about. DRAPI can stay on the server. The agent reaches `/mcp` on the HTTP task. `kyberUser` is the identity Kyber sees, for reads and for writes. An ACL replacement stays off unless `allowAclWrite` is true. Database delete stays off unless `allowDatabaseDelete` is true.
 
 ## Boundary with Kyber and Yavin
 
@@ -73,7 +73,7 @@ The allowlist is applied before Kyber is called, except `create_database` and `c
 
 ## What this version leaves to Kyber
 
-With `allowWrite` false, Aldhani only reads (including `search_design`, `get_design` by `unid`/`noteId`, `list_templates`, `preview_starter`, `get_content`, `list_fields`, `list_columns`, `get_design_summary`, `diff_design`, `list_agents_schedule`, `compare_inventories`, `list_acl_entries`, and `list_acl_roles`). With `allowWrite` true, database tools (`create_database`, `create_database_from_template`, `delete_database` when `allowDatabaseDelete` is true, `set_db_title`, `set_kyber_enabled`) and design tools (`create_design` with optional `template`, `update_design`, `import_design`, `import_design_element`, `patch_design`, `copy_design`, `rename_design`, `update_content`, `recompile_lotusscript`, `inherit_design`, `delete_design`, `validate_design`) call the matching Kyber route. Write tools accept `dxlParts` (ordered fragments) instead of one `dxl` string when a host truncates large bodies. Residual notes use type `designnote`. `validate_design` writes nothing. Bulk ACL DXL replace stays in Kyber and is not a tool. ACL entry/role CRUD (`set_acl_entry`, `delete_acl_entry`, `create_acl_role`, `delete_acl_role`) requires `allowAclWrite` in addition to `allowWrite`. `delete_database` requires `allowDatabaseDelete` in addition to `allowWrite`.
+With `allowWrite` false, Aldhani only reads (including `search_design`, `get_design` by `unid`/`noteId`, `list_templates`, `preview_starter`, `get_content`, `list_fields`, `list_columns`, `get_design_summary`, `diff_design`, `list_agents_schedule`, `compare_inventories`, `list_acl_entries`, and `list_acl_roles`). With `allowWrite` true, database tools (`create_database`, `create_database_from_template`, `delete_database` when `allowDatabaseDelete` is true, `set_db_title`, `set_kyber_enabled`) and design tools (`create_design` with optional `template`, `update_design`, `import_design`, `import_design_element`, `patch_design`, `copy_design`, `rename_design`, `update_content`, `recompile_lotusscript`, `inherit_design`, `delete_design`, `validate_design`) call the matching Kyber route. Write tools accept `dxlParts` (ordered fragments) instead of one `dxl` string when a host truncates large bodies. Residual notes use type `designnote`. `validate_design` writes nothing. ACL writes (`set_acl_entry`, `delete_acl_entry`, `create_acl_role`, `delete_acl_role`, and `replace_acl`) require `allowAclWrite` in addition to `allowWrite`. `replace_acl` puts ACL DXL via `PUT /acl`. `delete_database` requires `allowDatabaseDelete` in addition to `allowWrite`.
 
 A tool result is text. A body over 100 000 characters is returned as JSON with `truncated` and `chars`, plus `name` and `unid` when the payload has them. The DXL is left out, so the result is never cut in the middle of a string. `get_design` and `export_design` take `part`, a zero-based page of 40 000 characters of the raw body. `list_design` and `search_design` take an optional `limit`. Prefer `search_design` or `inventory_design`, then `get_design` for one element.
 
@@ -94,7 +94,7 @@ Prompts exist but many MCP hosts barely surface them. Session default `nsfPath`,
 Shipped in 0.1.24. Authorize HTML parks OAuth params server-side (ticket only); redirect Location uses canonical/registered URI rebuilt from trusted values.
 
 Shipped in 0.1.23. CodeQL closeout on OauthServlet (HTML encode + fixed authorize errors + redirect re-check) and lab smoke TrustManager gated by `insecureTls` / excluded from CodeQL paths.
-Shipped in 0.1.22. ACL entry/role policy against Kyber 0.26.13+: `list_acl_entries` / `list_acl_roles` always; `set_acl_entry`, `delete_acl_entry`, `create_acl_role`, `delete_acl_role` only when `allowAclWrite` (requires `allowWrite`). Bulk ACL DXL replace stays refused.
+Shipped in 0.1.22. ACL entry/role policy against Kyber 0.26.13+: `list_acl_entries` / `list_acl_roles` always; `set_acl_entry`, `delete_acl_entry`, `create_acl_role`, `delete_acl_role` only when `allowAclWrite` (requires `allowWrite`). Bulk ACL DXL replace stayed refused in that release.
 
 Shipped in 0.1.21. Improvements split into Open / Shipped / Keep out. `aldhani.json.example` omits empty `repoNsf` / `repoRoot` so copy-paste does not disable sync; README warns that an empty `repoNsf` list syncs nothing.
 
@@ -110,7 +110,7 @@ Shipped against Kyber 0.26+. Helpers for search/lookup/copy/rename/patch, templa
 
 ### Keep out
 
-Bulk ACL DXL replace stays unavailable on purpose. ACL entry/role writes stay off unless `allowAclWrite` is set. Database delete stays off unless `allowDatabaseDelete` is set. Application documents, DQL, running agents, server console, compact, quota, and user administration stay outside this design MCP; another product can cover those.
+ACL writes stay off unless `allowAclWrite` is set. ACL delete stays refused, because the ACL note always exists. Database delete stays off unless `allowDatabaseDelete` is set. Application documents, DQL, running agents, server console, compact, quota, and user administration stay outside this design MCP; another product can cover those.
 
 ## Requirements
 
@@ -166,7 +166,7 @@ Copy `aldhani.json.example` to `<Domino data>\aldhani.json`. `ALDHANI_CONFIG` ca
 | `allowedNsf` | NSF paths Kyber may be asked about. At least one. |
 | `insecureTls` | Trust DRAPI's certificate and skip hostname checks. Use this for a private certificate on the same server. |
 | `allowWrite` | When true, list the write tools (create/update/patch/copy/rename/delete/validate, plus create_database). Missing or false keeps an existing install read-only. |
-| `allowAclWrite` | When true (and `allowWrite` is true), list ACL entry/role tools (`set_acl_entry`, `delete_acl_entry`, `create_acl_role`, `delete_acl_role`). Missing or false keeps ACL mutation off even when design writes are on. |
+| `allowAclWrite` | When true (and `allowWrite` is true), list ACL write tools (`set_acl_entry`, `delete_acl_entry`, `create_acl_role`, `delete_acl_role`, `replace_acl`). Missing or false keeps ACL mutation off even when design writes are on. |
 | `allowDatabaseDelete` | When true (and `allowWrite` is true), list `delete_database`. Missing or false keeps database delete off even when design writes are on. |
 | `writeNsf` | Optional list of allowlisted NSFs that accept writes when `allowWrite` is true. Omit the key (do not use an empty list) to allow every allowlisted NSF. Use this to keep app NSFs readable while only the sandbox is writable. |
 | `repoRoot` | Optional directory for Package Explorer sync. Absolute, or relative to the Domino data directory. A design write refreshes that NSF here, and `sync_repo` refreshes every NSF in `repoNsf`. |
@@ -369,9 +369,9 @@ Reads `GET /export` and writes every element under `repoRoot`, replacing that NS
 
 Returns `kyberBaseUrl` and the last Kyber HTTP `method`, `path` (query stripped), `status`, and `ok`. Never includes tokens, passwords, or bodies.
 
-### create_database, create_database_from_template, delete_database, set_db_title, set_kyber_enabled, create_design, update_design, import_design, import_design_element, patch_design, copy_design, rename_design, update_content, recompile_lotusscript, inherit_design, delete_design, validate_design
+### create_database, create_database_from_template, delete_database, set_db_title, set_kyber_enabled, create_design, update_design, import_design, import_design_element, patch_design, copy_design, rename_design, update_content, recompile_lotusscript, inherit_design, delete_design, validate_design, replace_acl
 
-Listed only when `allowWrite` is true, except `delete_database`, which also needs `allowDatabaseDelete`. They call Kyber as `kyberUser`.
+Listed only when `allowWrite` is true, except `delete_database`, which also needs `allowDatabaseDelete`, and `replace_acl`, which also needs `allowAclWrite`. They call Kyber as `kyberUser`.
 
 - `create_database` posts to `POST /database`. When `allowWrite` is true, `nsfPath` may be a new path-safe name that is not yet on `allowedNsf`. `dbTitle` sets the title. Kyber sets the category `KyberEnabled` and gives the caller Manager. An existing file is left unchanged. After a successful create of a new name, later calls may use that `nsfPath` without editing `aldhani.json`. An existing file that was not allowlisted is not opened.
 - `create_database_from_template` posts to `POST /database/fromTemplate`. The same create gate applies to the target `nsfPath`. `templateNsfPath` is path-safe but need not be allowlisted. Optional `encryption` (`none`, `simple`, `medium`, `strong`, `aes128`, `aes256`).
@@ -379,9 +379,9 @@ Listed only when `allowWrite` is true, except `delete_database`, which also need
 - `set_db_title` puts `dbTitle` via `PUT /database`.
 - `set_kyber_enabled` puts `enabled` via `PUT /database/category`.
 - `create_design` posts to the collection (including `designnotes`). `name` is required. Omit `dxl` to copy Kyber's starter. `template` selects a named starter from `list_templates` (not with `dxl`). Agents, script libraries, and Java sources take `kind`. `about`, `using`, `databasescript`, and `xspproperties` can be created. `acl`, `applicationproperties`, and `dbicon` cannot.
-- `update_design` puts DXL onto an existing element or database note. `acl` cannot be replaced. `applicationproperties` and `dbicon` can. Pass `dxlParts` (ordered fragments) instead of `dxl` when the host truncates a large string.
+- `update_design` puts DXL onto an existing element or database note. `acl` is replaced only when `allowAclWrite` is true, via `PUT /acl`. `applicationproperties` and `dbicon` can. Pass `dxlParts` (ordered fragments) instead of `dxl` when the host truncates a large string.
 - `import_design` puts a full export document via `PUT /import`. The NSF must already be allowlisted. A missing allowlisted NSF may be created. Optional `compile`, `dbTitle`, and `encryption` are passed to Kyber. Pass `elements`, or `dxl` / `dxlParts` holding the export document. A payload that includes `type` `acl` replaces the ACL. `validate_design` stays the dry run.
-- `import_design_element` puts one note via `PUT /upsert` (create-or-replace, preserves UNID). Use `import_design` for a full NSF import. `acl` cannot be replaced. Also accepts `dxlParts`.
+- `import_design_element` puts one note via `PUT /upsert` (create-or-replace, preserves UNID). Use `import_design` for a full NSF import. `acl` is replaced only when `allowAclWrite` is true, via `PUT /acl`. Also accepts `dxlParts`.
 - `patch_design` patches `comment` and/or `alias` via `PATCH /patch` without replacing the DXL.
 - `copy_design` posts to `POST /copy`. `toNsfPath` may be another allowlisted NSF.
 - `rename_design` posts to `POST /rename`.
@@ -390,14 +390,15 @@ Listed only when `allowWrite` is true, except `delete_database`, which also need
 - `inherit_design` posts to `POST /database/inherit`. Optional `templateServer`.
 - `delete_design` deletes a named element, or `about`, `using`, `databasescript`, or `xspproperties`. `acl`, `applicationproperties`, and `dbicon` cannot be deleted.
 - `validate_design` posts `{elements:[{type, name, dxl, delete}]}` to `POST /validate` and writes nothing. `dxl` is required unless `delete` is true.
+- `replace_acl` is listed only when `allowAclWrite` is true. It replaces the ACL from DXL via `PUT /acl`. Path safety, `allowedNsf`, and `writeNsf` still apply. Kyber requires Manager and refuses a body that drops `-Default-` or `LocalDomainServers`. After replace, `get_design` with `type=acl` and `list_acl_entries` show the new ACL. ACL delete stays refused.
 
-Read tools are marked read-only. `delete_design`, `delete_database`, and `import_design` are marked destructive.
+Read tools are marked read-only. `delete_design`, `delete_database`, `import_design`, and `replace_acl` are marked destructive.
 
 `notifications/cancelled` with the JSON-RPC `requestId` stops a design call that has not finished. The stopped call returns no result. A cancellation that arrives after the result is ignored.
 
 ## Smoke
 
-`smoke.ps1` calls a running servlet. It checks anonymous and wrong-token rejection, the `Aldhani` challenge, `GET` and `DELETE` 405, ping, an unknown method, instructions, the prompts and logging capabilities, `review_design`, type completion, an allowlisted resource, `outputSchema` on every tool, and the read-only and destructive hints. It reads the OAuth discovery document. It reads every collection and every database note in `aldhanitest.nsf`, including `SmokeForm`, `SmokeView`, the `SmokeAgent*` agents, and `SmokeXPage.xsp`. Each sampled element has a UNID on the list and on the get. `limit` on agents keeps the first row. `type=defaults` is refused. The export is either full DXL or a JSON object with `truncated` and `chars` and no DXL. `kybertest.nsf` is refused. When the write tools are listed, the run creates `AldhaniSmokeProbe`, asserts get-after-put, validates a known-good form DXL, refuses an ACL replace, validates a broken form without writing, checks `debug_kyber`, and deletes the probe. When they are not listed, calling them is an error.
+`smoke.ps1` calls a running servlet. It checks anonymous and wrong-token rejection, the `Aldhani` challenge, `GET` and `DELETE` 405, ping, an unknown method, instructions, the prompts and logging capabilities, `review_design`, type completion, an allowlisted resource, `outputSchema` on every tool, and the read-only and destructive hints. It reads the OAuth discovery document. It reads every collection and every database note in `aldhanitest.nsf`, including `SmokeForm`, `SmokeView`, the `SmokeAgent*` agents, and `SmokeXPage.xsp`. Each sampled element has a UNID on the list and on the get. `limit` on agents keeps the first row. `type=defaults` is refused. The export is either full DXL or a JSON object with `truncated` and `chars` and no DXL. `kybertest.nsf` is refused. When the write tools are listed, the run creates `AldhaniSmokeProbe`, asserts get-after-put, validates a known-good form DXL, refuses an ACL replace while `allowAclWrite` is off, validates a broken form without writing, checks `debug_kyber`, and deletes the probe. When they are not listed, calling them is an error.
 
 ```powershell
 .\smoke.ps1

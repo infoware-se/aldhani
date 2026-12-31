@@ -40,6 +40,7 @@ public final class AldhaniSelfTest {
         createsANewNsfAndKeepsDesigning();
         deletesAnAllowlistedDatabaseWhenAsked();
         importsAFullDesignIntoAnAllowlistedNsf();
+        replacesTheAclWhenAclWritesAreOn();
         System.out.println("aldhani self-test ok");
     }
 
@@ -273,7 +274,7 @@ public final class AldhaniSelfTest {
                   "allowAclWrite": true
                 }"""), kyber);
         expect(true, tools.aclWritesEnabled());
-        expect(41, tools.names().size());
+        expect(42, tools.names().size());
 
         expect(false, tools.call("set_acl_entry", Map.of(
                 "name", "Alice", "level", "editor", "flags", List.of("person"), "roles", List.of("[App]"))).error());
@@ -313,7 +314,69 @@ public final class AldhaniSelfTest {
         McpProtocol.HttpReply listed = protocol.handle("""
                 {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
         List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
-        expect(41, definitions.size());
+        expect(42, definitions.size());
+    }
+
+    private static void replacesTheAclWhenAclWritesAreOn() {
+        RecordingKyber off = new RecordingKyber();
+        DesignTools writesOnly = new DesignTools(writable(), off);
+        expect(true, writesOnly.call("replace_acl", Map.of("dxl", "<acl/>")).error());
+        expect(true, writesOnly.call("update_design", Map.of("type", "acl", "dxl", "<acl/>")).error());
+        expect(true, writesOnly.call("import_design_element", Map.of("type", "acl", "dxl", "<acl/>")).error());
+        expect(0, off.calls.size());
+
+        RecordingKyber kyber = new RecordingKyber();
+        kyber.reply = "{\"ok\":true}";
+        DesignTools tools = new DesignTools(AldhaniConfig.parse("""
+                {
+                  "kyberBaseUrl": "https://domino.example",
+                  "kyberUser": "reader",
+                  "kyberPassword": "secret",
+                  "bearerToken": "token",
+                  "allowedNsf": ["aldhanitest.nsf", "readonly.nsf"],
+                  "allowWrite": true,
+                  "allowAclWrite": true,
+                  "writeNsf": ["aldhanitest.nsf"]
+                }"""), kyber);
+        String acl = "<acl><aclentry name='-Default-' level='reader'/><aclentry name='LocalDomainServers' level='manager'/></acl>";
+        expect(false, tools.call("replace_acl", Map.of("nsfPath", "aldhanitest.nsf", "dxl", acl)).error());
+        expect("PUT /api/kyber-v1/acl?nsfPath=aldhanitest.nsf", kyber.calls.get(kyber.calls.size() - 1));
+        expect(acl, kyber.body);
+        expect("text/xml; charset=utf-8", kyber.contentType);
+
+        expect(false, tools.call("replace_acl", Map.of(
+                "nsfPath", "aldhanitest.nsf",
+                "dxlParts", List.of("<acl>", "<aclentry name='-Default-' level='reader'/></acl>"))).error());
+        expect("<acl><aclentry name='-Default-' level='reader'/></acl>", kyber.body);
+
+        expect(false, tools.call("update_design", Map.of(
+                "type", "acl", "nsfPath", "aldhanitest.nsf", "dxl", acl)).error());
+        expect("PUT /api/kyber-v1/acl?nsfPath=aldhanitest.nsf", kyber.calls.get(kyber.calls.size() - 1));
+
+        expect(false, tools.call("import_design_element", Map.of(
+                "type", "acl", "nsfPath", "aldhanitest.nsf", "dxl", acl)).error());
+        expect("PUT /api/kyber-v1/acl?nsfPath=aldhanitest.nsf", kyber.calls.get(kyber.calls.size() - 1));
+
+        int before = kyber.calls.size();
+        expect(true, tools.call("replace_acl", Map.of("nsfPath", "readonly.nsf", "dxl", acl)).error());
+        expect(true, tools.call("replace_acl", Map.of("nsfPath", "secret.nsf", "dxl", acl)).error());
+        expect(true, tools.call("replace_acl", Map.of("nsfPath", "../escape.nsf", "dxl", acl)).error());
+        expect(true, tools.call("delete_design", Map.of("type", "acl")).error());
+        expect(before, kyber.calls.size());
+
+        McpProtocol protocol = new McpProtocol(tools);
+        McpProtocol.HttpReply listed = protocol.handle("""
+                {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
+        List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
+        Map<String, Object> replace = null;
+        for (Object raw : definitions) {
+            Map<String, Object> tool = Json.object(raw);
+            if ("replace_acl".equals(tool.get("name"))) {
+                replace = tool;
+            }
+        }
+        expect(true, replace != null);
+        expect(Boolean.TRUE, Json.object(replace.get("annotations")).get("destructiveHint"));
     }
 
     private static void wrapsKyberHelpers() {
