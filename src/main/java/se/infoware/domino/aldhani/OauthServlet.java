@@ -177,7 +177,7 @@ public class OauthServlet extends HttpServlet {
         html.append("<!DOCTYPE html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>Aldhani</title></head>\n<body>\n");
         html.append("<h1>Aldhani</h1>\n");
         if (error != null) {
-            html.append("<p>").append(error).append("</p>\n");
+            html.append("<p>").append(htmlEscape(error)).append("</p>\n");
         }
         html.append("<p>Enter the Aldhani caller token from aldhani.json (<code>bearerToken</code>).</p>\n");
         html.append("<p>After the client exchanges the code, send the access token as\n");
@@ -186,13 +186,29 @@ public class OauthServlet extends HttpServlet {
         html.append("unless the Internet Site trusts this server as an OIDC provider.</p>\n");
         if (ticket != null) {
             html.append("<form method=\"post\">\n");
-            html.append("<input type=\"hidden\" name=\"ticket\" value=\"").append(ticket).append("\">\n");
+            html.append("<input type=\"hidden\" name=\"ticket\" value=\"").append(htmlEscape(ticket)).append("\">\n");
             html.append("<label>Token <input type=\"password\" name=\"token\" autocomplete=\"off\" required></label>\n");
             html.append("<button type=\"submit\">Continue</button>\n");
             html.append("</form>\n");
         }
         html.append("</body>\n</html>\n");
         return html.toString();
+    }
+
+    private static String htmlEscape(String value) {
+        StringBuilder out = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '&' -> out.append("&amp;");
+                case '<' -> out.append("&lt;");
+                case '>' -> out.append("&gt;");
+                case '"' -> out.append("&quot;");
+                case '\'' -> out.append("&#39;");
+                default -> out.append(c);
+            }
+        }
+        return out.toString();
     }
 
     /**

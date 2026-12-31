@@ -155,13 +155,17 @@ public class McpServlet extends HttpServlet {
             protocol = outcome.protocol();
             configError = outcome.error();
             if (outcome.loaded() && logSuccess) {
-                LOG.info("Aldhani loaded " + configFile);
+                LOG.info("Aldhani loaded " + logSafe(configFile));
             }
             if (outcome.reportFailure()) {
-                LOG.log(Level.SEVERE, "Aldhani could not load " + configFile, outcome.failure());
+                LOG.log(Level.SEVERE, "Aldhani could not load " + logSafe(configFile), outcome.failure());
             }
             return protocol;
         }
+    }
+
+    private static String logSafe(Object value) {
+        return String.valueOf(value).replace('\r', '_').replace('\n', '_');
     }
 
     private boolean authorized(HttpServletRequest request) {

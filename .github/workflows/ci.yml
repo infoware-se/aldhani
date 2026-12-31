@@ -6,22 +6,58 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+# This repository stays public. CI runs on GitHub-hosted runners.
+# verify = version sync across build.ps1, feature.xml, MANIFEST.MF,
+# McpProtocol.VERSION, and the README.
+# build = compile, pack the plugin JAR, and run AldhaniSelfTest.
+# spotbugs = SpotBugs + Find Security Bugs on the compiled servlet classes.
+# Actions are pinned to commit SHAs. Dependabot updates those pins.
+
 jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Version sync
+        shell: pwsh
+        run: .\tools\check-version-sync.ps1
+
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
       - name: Download javax.servlet-api
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path deps | Out-Null
-          $url = "https://repo1.maven.org/maven2/javax/servlet/javax.servlet-api/3.1.0/javax.servlet-api-3.1.0.jar"
-          Invoke-WebRequest -Uri $url -OutFile deps/javax.servlet-api-3.1.0.jar
-          "ALDHANI_SERVLET_JAR=$pwd\deps\javax.servlet-api-3.1.0.jar" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        run: .\tools\download-servlet-api.ps1
       - name: Build and self-test
         shell: pwsh
         run: .\build.ps1
+
+  spotbugs:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Download javax.servlet-api
+        shell: pwsh
+        run: .\tools\download-servlet-api.ps1
+      - name: SpotBugs + Find Security Bugs
+        shell: pwsh
+        run: .\tools\run-spotbugs.ps1
+      - name: Upload SpotBugs report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spotbugs
+          path: target/spotbugsXml.xml
+          if-no-files-found: ignore

@@ -1,5 +1,6 @@
 target/
 deps/
+tools/.cache/
 aldhani.json
 aldhani-oauth.pem
 .env
