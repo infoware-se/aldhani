@@ -17,10 +17,13 @@ final class DocumentTools {
     static final Set<String> READ_NAMES = Set.of(
             "list_scopes", "get_schema", "list_documents", "get_document", "query_documents",
             "run_formula", "query_formula",
-            "list_attachments", "get_attachment", "get_richtext");
+            "list_attachments", "get_attachment", "get_richtext",
+            "bulk_get_documents");
     static final Set<String> WRITE_NAMES = Set.of(
             "enable_rest", "create_document", "update_document", "delete_document",
-            "add_attachment", "delete_attachment");
+            "add_attachment", "delete_attachment",
+            "bulk_create_documents", "bulk_update_documents", "bulk_delete_documents",
+            "bulk_folder_documents");
     static final Set<String> AGENT_NAMES = Set.of("run_agent", "run_agent_with_context");
 
     private static final String JSON = "application/json; charset=utf-8";
@@ -47,6 +50,11 @@ final class DocumentTools {
             case "get_richtext" -> getRichText(arguments);
             case "add_attachment" -> addAttachment(arguments);
             case "delete_attachment" -> deleteAttachment(arguments);
+            case "bulk_get_documents" -> bulkGetDocuments(arguments);
+            case "bulk_create_documents" -> bulkCreateDocuments(arguments);
+            case "bulk_update_documents" -> bulkUpdateDocuments(arguments);
+            case "bulk_delete_documents" -> bulkDeleteDocuments(arguments);
+            case "bulk_folder_documents" -> bulkFolderDocuments(arguments);
             case "enable_rest" -> enableRest(arguments);
             case "create_document" -> createDocument(arguments);
             case "update_document" -> updateDocument(arguments);
@@ -263,6 +271,108 @@ final class DocumentTools {
             throw new IllegalArgumentException("richTextAs must be plain, mime, html, or markdown");
         }
         return normalized;
+    }
+
+    private String bulkGetDocuments(Map<String, Object> arguments) {
+        String nsf = allowlisted(nsf(arguments));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("unids", unids(arguments));
+        String mode = Json.string(arguments.get("mode"));
+        if (mode != null && !mode.isBlank()) {
+            body.put("mode", mode.trim());
+        }
+        String scope = scopeForNsf(nsf, arguments);
+        return exchange().exchange(
+                "POST",
+                "/api/v1/bulk/unid?" + KyberClient.query("dataSource", scope),
+                Json.write(body),
+                JSON);
+    }
+
+    private String bulkCreateDocuments(Map<String, Object> arguments) {
+        String nsf = writable(nsf(arguments));
+        Object raw = arguments.get("documents");
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            throw new IllegalArgumentException("documents must be a non-empty array");
+        }
+        List<Object> documents = new ArrayList<>();
+        for (Object item : list) {
+            if (!(item instanceof Map<?, ?>)) {
+                throw new IllegalArgumentException("each document must be an object of fields");
+            }
+            Map<String, Object> document = new LinkedHashMap<>(Json.object(item));
+            String form = Json.string(document.get("Form"));
+            if (form == null || form.isBlank()) {
+                throw new IllegalArgumentException("document.Form is required");
+            }
+            documents.add(document);
+        }
+        String scope = scopeForNsf(nsf, arguments);
+        return writer().exchange(
+                "POST",
+                "/api/v1/bulk/create?" + KyberClient.query("dataSource", scope),
+                Json.write(Map.of("documents", documents)),
+                JSON);
+    }
+
+    private String bulkUpdateDocuments(Map<String, Object> arguments) {
+        String nsf = writable(nsf(arguments));
+        String query = required(arguments, "query");
+        Object replace = arguments.get("replaceItems");
+        if (!(replace instanceof Map<?, ?>) || Json.object(replace).isEmpty()) {
+            throw new IllegalArgumentException("replaceItems must be an object of fields");
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("query", query);
+        body.put("replaceItems", Json.object(replace));
+        String mode = Json.string(arguments.get("mode"));
+        if (mode != null && !mode.isBlank()) {
+            body.put("mode", mode.trim());
+        }
+        String scope = scopeForNsf(nsf, arguments);
+        return writer().exchange(
+                "PATCH",
+                "/api/v1/bulk/update?" + KyberClient.query("dataSource", scope),
+                Json.write(body),
+                JSON);
+    }
+
+    private String bulkDeleteDocuments(Map<String, Object> arguments) {
+        String nsf = writable(nsf(arguments));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("unids", unids(arguments));
+        String mode = Json.string(arguments.get("mode"));
+        if (mode != null && !mode.isBlank()) {
+            body.put("mode", mode.trim());
+        }
+        String scope = scopeForNsf(nsf, arguments);
+        return writer().exchange(
+                "POST",
+                "/api/v1/bulk/delete?" + KyberClient.query("dataSource", scope),
+                Json.write(body),
+                JSON);
+    }
+
+    private String bulkFolderDocuments(Map<String, Object> arguments) {
+        String nsf = writable(nsf(arguments));
+        String action = required(arguments, "action").toLowerCase(Locale.ROOT);
+        if (!"add".equals(action) && !"remove".equals(action)) {
+            throw new IllegalArgumentException("action must be add or remove");
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("action", action);
+        body.put("folderName", required(arguments, "folderName"));
+        body.put("unids", unids(arguments));
+        String mode = Json.string(arguments.get("mode"));
+        if (mode != null && !mode.isBlank()) {
+            body.put("mode", mode.trim());
+        }
+        String scope = scopeForNsf(nsf, arguments);
+        return writer().exchange(
+                "POST",
+                "/api/v1/bulk/folder?" + KyberClient.query("dataSource", scope),
+                Json.write(body),
+                JSON);
     }
 
     private String enableRest(Map<String, Object> arguments) {

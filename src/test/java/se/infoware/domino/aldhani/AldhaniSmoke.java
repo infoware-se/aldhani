@@ -121,6 +121,7 @@ public final class AldhaniSmoke {
                 "list_scopes", "get_schema", "list_documents", "get_document", "query_documents",
                 "run_formula", "query_formula",
                 "list_attachments", "get_attachment", "get_richtext",
+                "bulk_get_documents",
                 "get_design_summary", "diff_design", "list_agents_schedule",
                 "compare_inventories",
                 "repo_path", "repo_status", "sync_repo", "debug_kyber"));
@@ -137,7 +138,9 @@ public final class AldhaniSmoke {
                     "copy_design", "rename_design", "update_content", "recompile_lotusscript",
                     "inherit_design", "import_design", "import_design_element", "delete_design", "validate_design",
                     "enable_rest", "create_document", "update_document", "delete_document",
-                    "add_attachment", "delete_attachment"));
+                    "add_attachment", "delete_attachment",
+                    "bulk_create_documents", "bulk_update_documents",
+                    "bulk_delete_documents", "bulk_folder_documents"));
             if (toolNames.contains("run_agent")) {
                 expected.addAll(List.of("run_agent", "run_agent_with_context"));
             }
@@ -281,18 +284,21 @@ public final class AldhaniSmoke {
                     && !"enable_rest".equals(name) && !"create_document".equals(name)
                     && !"update_document".equals(name) && !"delete_document".equals(name)
                     && !"run_agent".equals(name) && !"run_agent_with_context".equals(name)
-                    && !"add_attachment".equals(name) && !"delete_attachment".equals(name);
+                    && !"add_attachment".equals(name) && !"delete_attachment".equals(name)
+                    && !"bulk_create_documents".equals(name) && !"bulk_update_documents".equals(name)
+                    && !"bulk_delete_documents".equals(name) && !"bulk_folder_documents".equals(name);
             expect(read, annotations.get("readOnlyHint"));
             expect("delete_design".equals(name) || "delete_database".equals(name)
                             || "import_design".equals(name) || "delete_acl_entry".equals(name)
                             || "delete_acl_role".equals(name) || "replace_acl".equals(name)
-                            || "delete_document".equals(name) || "delete_attachment".equals(name),
+                            || "delete_document".equals(name) || "delete_attachment".equals(name)
+                            || "bulk_delete_documents".equals(name),
                     annotations.get("destructiveHint"));
         }
         if (!writes) {
             return;
         }
-        expect(true, toolDefs.size() >= 53);
+        expect(true, toolDefs.size() >= 58);
     }
 
     private static void assertListLimit(HttpClient http, String url, String token) {
