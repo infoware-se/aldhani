@@ -310,7 +310,7 @@ Exports the design of one allowed NSF as DXL. The body is large. Prefer `invento
 
 ### inventory_design
 
-Lists every design element in one allowed NSF without DXL. Each row has `type`, `name` when present, `noteId`, and `unid`. When Kyber export omits `unid` for a Java, XPages, or resource note, inventory fills it from `list_design`, or from `get_design` for a database note such as `xspproperties`. When Kyber reports skipped notes, the response includes `skipped` (count) and `skippedElements` (`type`, optional `name`, `message`). Prefer this before `get_design`.
+Lists every design element in one allowed NSF without DXL. Each row has `type`, `name` when present, `noteId`, and `unid`. When Kyber export omits `unid` for a Java, XPages, or resource note, inventory fills it from `list_design`, or from `get_design` for a database note such as `xspproperties`. When Kyber export skips a note that typed GET can still read, such as a style sheet or shared column, inventory fills that row from the typed collection. Notes that typed reads also cannot return stay in `skipped` and `skippedElements` (`type`, optional `name`, `message`). Prefer this before `get_design`.
 
 ### search_design
 
