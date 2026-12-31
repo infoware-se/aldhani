@@ -1,6 +1,8 @@
 package se.infoware.domino.aldhani;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -14,9 +16,11 @@ import java.util.Set;
 final class DocumentTools {
     static final Set<String> READ_NAMES = Set.of(
             "list_scopes", "get_schema", "list_documents", "get_document", "query_documents",
-            "run_formula", "query_formula");
+            "run_formula", "query_formula",
+            "list_attachments", "get_attachment", "get_richtext");
     static final Set<String> WRITE_NAMES = Set.of(
-            "enable_rest", "create_document", "update_document", "delete_document");
+            "enable_rest", "create_document", "update_document", "delete_document",
+            "add_attachment", "delete_attachment");
     static final Set<String> AGENT_NAMES = Set.of("run_agent", "run_agent_with_context");
 
     private static final String JSON = "application/json; charset=utf-8";
@@ -38,6 +42,11 @@ final class DocumentTools {
             case "query_documents" -> queryDocuments(arguments);
             case "run_formula" -> runFormula(arguments);
             case "query_formula" -> queryFormula(arguments);
+            case "list_attachments" -> listAttachments(arguments);
+            case "get_attachment" -> getAttachment(arguments);
+            case "get_richtext" -> getRichText(arguments);
+            case "add_attachment" -> addAttachment(arguments);
+            case "delete_attachment" -> deleteAttachment(arguments);
             case "enable_rest" -> enableRest(arguments);
             case "create_document" -> createDocument(arguments);
             case "update_document" -> updateDocument(arguments);
@@ -131,6 +140,129 @@ final class DocumentTools {
                 "/api/v1/queryformula?" + query,
                 Json.write(body),
                 JSON);
+    }
+
+    private String listAttachments(Map<String, Object> arguments) {
+        String id = unid(arguments);
+        String nsf = allowlisted(nsf(arguments));
+        String scope = scopeForNsf(nsf, arguments);
+        String query = KyberClient.query("dataSource", scope);
+        if (Boolean.TRUE.equals(arguments.get("includeEmbedded"))) {
+            query += "&" + KyberClient.query("includeEmbedded", "true");
+        }
+        return drapi.get("/api/v1/attachmentnames/" + id + "?" + query);
+    }
+
+    private String getAttachment(Map<String, Object> arguments) {
+        String id = unid(arguments);
+        String name = attachmentName(arguments);
+        String nsf = allowlisted(nsf(arguments));
+        String scope = scopeForNsf(nsf, arguments);
+        byte[] bytes = drapi.getBytes("/api/v1/attachments/" + id + "/"
+                + KyberClient.pathSegment(name)
+                + "?" + KyberClient.query("dataSource", scope));
+        String encoded = Base64.getEncoder().encodeToString(bytes);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("unid", id);
+        result.put("name", name);
+        result.put("bytes", bytes.length);
+        if (encoded.length() > DesignTools.MAX_CHARS) {
+            result.put("truncated", true);
+            result.put("chars", encoded.length());
+            return Json.write(result);
+        }
+        result.put("contentBase64", encoded);
+        return Json.write(result);
+    }
+
+    private String getRichText(Map<String, Object> arguments) {
+        String id = unid(arguments);
+        String format = richTextFormat(arguments);
+        String nsf = allowlisted(nsf(arguments));
+        String scope = scopeForNsf(nsf, arguments);
+        String query = KyberClient.query("dataSource", scope);
+        if (present(arguments, "item")) {
+            query += "&" + KyberClient.query("item", Json.string(arguments.get("item")).trim());
+        }
+        if (present(arguments, "mode")) {
+            query += "&" + KyberClient.query("mode", Json.string(arguments.get("mode")).trim());
+        }
+        byte[] bytes = drapi.getBytes("/api/v1/richtext/" + KyberClient.pathSegment(format) + "/"
+                + id + "?" + query);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("unid", id);
+        result.put("richTextAs", format);
+        String text = new String(bytes, StandardCharsets.UTF_8);
+        if (text.length() > DesignTools.MAX_CHARS) {
+            result.put("truncated", true);
+            result.put("chars", text.length());
+            return Json.write(result);
+        }
+        result.put("text", text);
+        return Json.write(result);
+    }
+
+    private String addAttachment(Map<String, Object> arguments) {
+        String nsf = writable(nsf(arguments));
+        String id = unid(arguments);
+        String name = attachmentName(arguments);
+        String encoded = required(arguments, "contentBase64");
+        byte[] data;
+        try {
+            data = Base64.getDecoder().decode(encoded);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("contentBase64 is not valid Base64");
+        }
+        String scope = scopeForNsf(nsf, arguments);
+        String query = KyberClient.query("dataSource", scope);
+        if (present(arguments, "fieldName")) {
+            query += "&" + KyberClient.query("fieldName", Json.string(arguments.get("fieldName")).trim());
+        }
+        String contentType = Json.string(arguments.get("contentType"));
+        return writer().postMultipart(
+                "/api/v1/attachments/" + id + "?" + query,
+                name,
+                contentType,
+                data);
+    }
+
+    private String deleteAttachment(Map<String, Object> arguments) {
+        String nsf = writable(nsf(arguments));
+        String id = unid(arguments);
+        String name = attachmentName(arguments);
+        String scope = scopeForNsf(nsf, arguments);
+        String query = KyberClient.query("dataSource", scope);
+        if (present(arguments, "fieldName")) {
+            query += "&" + KyberClient.query("fieldName", Json.string(arguments.get("fieldName")).trim());
+        }
+        return writer().exchange(
+                "DELETE",
+                "/api/v1/attachments/" + id + "/" + KyberClient.pathSegment(name) + "?" + query,
+                null,
+                null);
+    }
+
+    private static String attachmentName(Map<String, Object> arguments) {
+        String name = required(arguments, "name");
+        if (name.contains("..")
+                || name.indexOf('/') >= 0
+                || name.indexOf('\\') >= 0
+                || name.indexOf(':') >= 0) {
+            throw new IllegalArgumentException("attachment name is not allowed: " + name);
+        }
+        return name;
+    }
+
+    private static String richTextFormat(Map<String, Object> arguments) {
+        String format = Json.string(arguments.get("richTextAs"));
+        if (format == null || format.isBlank()) {
+            return "html";
+        }
+        String normalized = format.trim().toLowerCase(Locale.ROOT);
+        if (!Set.of("plain", "mime", "html", "markdown").contains(normalized)) {
+            throw new IllegalArgumentException("richTextAs must be plain, mime, html, or markdown");
+        }
+        return normalized;
     }
 
     private String enableRest(Map<String, Object> arguments) {
