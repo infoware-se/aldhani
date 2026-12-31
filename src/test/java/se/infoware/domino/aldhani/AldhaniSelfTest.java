@@ -41,6 +41,7 @@ public final class AldhaniSelfTest {
         deletesAnAllowlistedDatabaseWhenAsked();
         importsAFullDesignIntoAnAllowlistedNsf();
         replacesTheAclWhenAclWritesAreOn();
+        documentsRoundTripThroughDrapi();
         System.out.println("aldhani self-test ok");
     }
 
@@ -172,7 +173,7 @@ public final class AldhaniSelfTest {
         DesignTools tools = new DesignTools(sample(), kyber);
         expect(false, tools.writesEnabled());
         expect(false, tools.aclWritesEnabled());
-        expect(21, tools.names().size());
+        expect(26, tools.names().size());
         DesignTools.ToolResult refused = tools.call("create_design", Map.of("type", "form", "name", "Main"));
         expect(true, refused.error());
         expect(0, kyber.calls.size());
@@ -180,7 +181,7 @@ public final class AldhaniSelfTest {
         McpProtocol.HttpReply listed = protocol.handle("""
                 {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
         List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
-        expect(21, definitions.size());
+        expect(26, definitions.size());
         expect(Boolean.TRUE, Json.object(Json.object(definitions.get(1)).get("annotations")).get("readOnlyHint"));
         McpProtocol.HttpReply call = protocol.handle("""
                 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_design","arguments":{"type":"form","name":"Main"}}}""");
@@ -194,7 +195,7 @@ public final class AldhaniSelfTest {
         DesignTools tools = new DesignTools(writable(), kyber);
         expect(true, tools.writesEnabled());
         expect(false, tools.aclWritesEnabled());
-        expect(37, tools.names().size());
+        expect(46, tools.names().size());
 
         expect(false, tools.call("create_design", Map.of("type", "form", "name", "Main")).error());
         expect("POST /api/kyber-v1/forms?nsfPath=aldhanitest.nsf&name=Main", kyber.calls.get(kyber.calls.size() - 1));
@@ -240,7 +241,7 @@ public final class AldhaniSelfTest {
         McpProtocol.HttpReply listed = protocol.handle("""
                 {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
         List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
-        expect(37, definitions.size());
+        expect(46, definitions.size());
         Map<String, Object> delete = null;
         Map<String, Object> validate = null;
         for (Object raw : definitions) {
@@ -274,7 +275,7 @@ public final class AldhaniSelfTest {
                   "allowAclWrite": true
                 }"""), kyber);
         expect(true, tools.aclWritesEnabled());
-        expect(42, tools.names().size());
+        expect(51, tools.names().size());
 
         expect(false, tools.call("set_acl_entry", Map.of(
                 "name", "Alice", "level", "editor", "flags", List.of("person"), "roles", List.of("[App]"))).error());
@@ -314,7 +315,7 @@ public final class AldhaniSelfTest {
         McpProtocol.HttpReply listed = protocol.handle("""
                 {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
         List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
-        expect(42, definitions.size());
+        expect(51, definitions.size());
     }
 
     private static void replacesTheAclWhenAclWritesAreOn() {
@@ -377,6 +378,123 @@ public final class AldhaniSelfTest {
         }
         expect(true, replace != null);
         expect(Boolean.TRUE, Json.object(replace.get("annotations")).get("destructiveHint"));
+    }
+
+    private static void documentsRoundTripThroughDrapi() {
+        DocumentKyber closed = new DocumentKyber();
+        DesignTools reads = new DesignTools(sample(), closed);
+        expect(true, reads.names().contains("list_scopes"));
+        expect(true, reads.names().contains("get_document"));
+        expect(false, reads.names().contains("create_document"));
+        expect(false, reads.names().contains("enable_rest"));
+        expect(true, reads.call("create_document", Map.of(
+                "document", Map.of("Form", "Memo", "Subject", "Hello"))).error());
+        expect(0, closed.calls.size());
+
+        expect(false, reads.call("get_schema", Map.of()).error());
+        expect("GET /api/setup-v1/schemas?nsfPath=aldhanitest.nsf", closed.calls.get(closed.calls.size() - 1));
+
+        String unid = "0123456789ABCDEF0123456789ABCDEF";
+        expect(false, reads.call("get_document", Map.of("unid", unid)).error());
+        expect("GET /api/v1/document/" + unid + "?dataSource=aldhanitest",
+                closed.calls.get(closed.calls.size() - 1));
+        expect(false, reads.call("list_documents", Map.of("view", "All")).error());
+        expect("GET /api/v1/lists/All?dataSource=aldhanitest", closed.calls.get(closed.calls.size() - 1));
+        expect(false, reads.call("query_documents", Map.of("query", "Form = 'Memo'")).error());
+        expect(true, closed.calls.get(closed.calls.size() - 1).startsWith("POST /api/v1/query?dataSource=aldhanitest"));
+        expect(true, closed.body.contains("\"query\":\"Form = 'Memo'\""));
+        expect(true, closed.body.contains("\"mode\":\"default\""));
+
+        DocumentKyber empty = new DocumentKyber();
+        empty.schemaReply = "[]";
+        DesignTools missing = new DesignTools(sample(), empty);
+        DesignTools.ToolResult noSchema = missing.call("get_document", Map.of("unid", unid));
+        expect(true, noSchema.error());
+        expect(true, noSchema.text().contains("enable_rest"));
+        expect(1, empty.calls.size());
+
+        DocumentKyber kyber = new DocumentKyber();
+        DesignTools tools = new DesignTools(writable(), kyber);
+        expect(true, tools.names().contains("create_document"));
+        expect(false, tools.call("enable_rest", Map.of()).error());
+        expect("POST /api/setup-v1/admin/scope?createSchema=true", kyber.calls.get(kyber.calls.size() - 1));
+        expect(true, kyber.body.contains("\"nsfPath\":\"aldhanitest.nsf\""));
+        expect(true, kyber.body.contains("\"apiName\":\"aldhanitest\""));
+        expect("application/json; charset=utf-8", kyber.contentType);
+
+        expect(false, tools.call("create_document", Map.of(
+                "document", Map.of("Form", "Memo", "Subject", "Hello"))).error());
+        expect("POST /api/v1/document?dataSource=aldhanitest", kyber.calls.get(kyber.calls.size() - 1));
+        expect(true, kyber.body.contains("\"Form\":\"Memo\""));
+        expect(false, kyber.calls.get(kyber.calls.size() - 1).contains("aldhanitest.nsf"));
+
+        expect(false, tools.call("update_document", Map.of(
+                "unid", unid, "document", Map.of("Subject", "Updated"))).error());
+        expect(true, kyber.calls.get(kyber.calls.size() - 1).startsWith(
+                "PATCH /api/v1/document/" + unid + "?dataSource=aldhanitest"));
+        expect(true, kyber.body.contains("\"Subject\":\"Updated\""));
+
+        expect(false, tools.call("get_document", Map.of("unid", unid)).error());
+        expect("GET /api/v1/document/" + unid + "?dataSource=aldhanitest",
+                kyber.calls.get(kyber.calls.size() - 1));
+
+        expect(false, tools.call("delete_document", Map.of("unid", unid)).error());
+        expect("DELETE /api/v1/document/" + unid + "?dataSource=aldhanitest",
+                kyber.calls.get(kyber.calls.size() - 1));
+
+        int before = kyber.calls.size();
+        expect(true, tools.call("create_document", Map.of(
+                "nsfPath", "secret.nsf",
+                "document", Map.of("Form", "Memo"))).error());
+        expect(true, tools.call("create_document", Map.of(
+                "nsfPath", "../escape.nsf",
+                "document", Map.of("Form", "Memo"))).error());
+        expect(true, tools.call("get_document", Map.of(
+                "nsfPath", "secret.nsf", "unid", unid)).error());
+        expect(true, tools.call("create_document", Map.of(
+                "document", Map.of("Subject", "NoForm"))).error());
+        expect(true, tools.call("get_document", Map.of("unid", "AA")).error());
+        expect(before, kyber.calls.size());
+
+        DocumentKyber gatedKyber = new DocumentKyber();
+        DesignTools gated = new DesignTools(AldhaniConfig.parse("""
+                {
+                  "kyberBaseUrl": "https://domino.example",
+                  "kyberUser": "reader",
+                  "kyberPassword": "secret",
+                  "bearerToken": "token",
+                  "allowedNsf": ["aldhanitest.nsf", "readonly.nsf"],
+                  "allowWrite": true,
+                  "writeNsf": ["aldhanitest.nsf"]
+                }"""), gatedKyber);
+        expect(true, gated.call("create_document", Map.of(
+                "nsfPath", "readonly.nsf",
+                "document", Map.of("Form", "Memo"))).error());
+        expect(0, gatedKyber.calls.size());
+        String scopes = gated.call("list_scopes", Map.of()).text();
+        expect(true, scopes.contains("aldhanitest.nsf"));
+        expect(true, scopes.contains("readonly.nsf"));
+        expect(false, scopes.contains("secret.nsf"));
+
+        McpProtocol protocol = new McpProtocol(tools);
+        McpProtocol.HttpReply listed = protocol.handle("""
+                {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
+        List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
+        Map<String, Object> delete = null;
+        Map<String, Object> query = null;
+        for (Object raw : definitions) {
+            Map<String, Object> tool = Json.object(raw);
+            if ("delete_document".equals(tool.get("name"))) {
+                delete = tool;
+            }
+            if ("query_documents".equals(tool.get("name"))) {
+                query = tool;
+            }
+        }
+        expect(true, delete != null);
+        expect(Boolean.TRUE, Json.object(delete.get("annotations")).get("destructiveHint"));
+        expect(true, query != null);
+        expect(Boolean.TRUE, Json.object(query.get("annotations")).get("readOnlyHint"));
     }
 
     private static void wrapsKyberHelpers() {
@@ -1273,7 +1391,7 @@ public final class AldhaniSelfTest {
         RecordingKyber off = new RecordingKyber();
         DesignTools writesOnly = new DesignTools(writable(), off);
         expect(false, writesOnly.databaseDeletesEnabled());
-        expect(37, writesOnly.names().size());
+        expect(46, writesOnly.names().size());
         expect(true, writesOnly.call("delete_database", Map.of()).error());
         expect(0, off.calls.size());
 
@@ -1304,7 +1422,7 @@ public final class AldhaniSelfTest {
                   "allowDatabaseDelete": true
                 }"""), kyber);
         expect(true, tools.databaseDeletesEnabled());
-        expect(38, tools.names().size());
+        expect(47, tools.names().size());
         expect(false, tools.call("delete_database", Map.of("nsfPath", "throwaway.nsf")).error());
         expect("DELETE /api/kyber-v1/database?nsfPath=throwaway.nsf", kyber.calls.get(kyber.calls.size() - 1));
         expect(true, tools.allowedNsf().stream().anyMatch(path -> path.equalsIgnoreCase("throwaway.nsf")));
@@ -1332,7 +1450,7 @@ public final class AldhaniSelfTest {
         McpProtocol.HttpReply listed = protocol.handle("""
                 {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
         List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
-        expect(38, definitions.size());
+        expect(47, definitions.size());
         Map<String, Object> delete = null;
         for (Object raw : definitions) {
             Map<String, Object> tool = Json.object(raw);
@@ -1531,6 +1649,32 @@ public final class AldhaniSelfTest {
                 return "{\"success\":true,\"nsfPath\":\"throwaway.nsf\"}";
             }
             return "{\"ok\":true}";
+        }
+    }
+
+    private static final class DocumentKyber implements KyberExchange {
+        final List<String> calls = new ArrayList<>();
+        String body;
+        String contentType;
+        String schemaReply = "[{\"schemaName\":\"aldhanitest\"}]";
+        String documentReply = "{\"@unid\":\"0123456789ABCDEF0123456789ABCDEF\",\"Form\":\"Memo\",\"Subject\":\"Hello\"}";
+
+        public String get(String pathAndQuery) {
+            calls.add("GET " + pathAndQuery);
+            if (pathAndQuery.startsWith("/api/setup-v1/schemas")) {
+                return schemaReply;
+            }
+            return documentReply;
+        }
+
+        public String exchange(String method, String pathAndQuery, String body, String contentType) {
+            calls.add(method + " " + pathAndQuery);
+            this.body = body;
+            this.contentType = contentType;
+            if (pathAndQuery.startsWith("/api/setup-v1/")) {
+                return "{\"ok\":true}";
+            }
+            return documentReply;
         }
     }
 

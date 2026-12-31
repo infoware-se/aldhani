@@ -1,0 +1,355 @@
+package se.infoware.domino.aldhani;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * DRAPI basis and setup calls for application documents. Design stays on Kyber.
+ * The agent names an NSF; this class maps that path to the DRAPI scope.
+ */
+final class DocumentTools {
+    static final Set<String> READ_NAMES = Set.of(
+            "list_scopes", "get_schema", "list_documents", "get_document", "query_documents");
+    static final Set<String> WRITE_NAMES = Set.of(
+            "enable_rest", "create_document", "update_document", "delete_document");
+
+    private static final String JSON = "application/json; charset=utf-8";
+
+    private final AldhaniConfig config;
+    private final KyberGet drapi;
+
+    DocumentTools(AldhaniConfig config, KyberGet drapi) {
+        this.config = config;
+        this.drapi = drapi;
+    }
+
+    String call(String name, Map<String, Object> arguments) {
+        return switch (name) {
+            case "list_scopes" -> listScopes(arguments);
+            case "get_schema" -> getSchema(arguments);
+            case "list_documents" -> listDocuments(arguments);
+            case "get_document" -> getDocument(arguments);
+            case "query_documents" -> queryDocuments(arguments);
+            case "enable_rest" -> enableRest(arguments);
+            case "create_document" -> createDocument(arguments);
+            case "update_document" -> updateDocument(arguments);
+            case "delete_document" -> deleteDocument(arguments);
+            default -> throw new IllegalArgumentException("Unknown tool " + name);
+        };
+    }
+
+    private String listScopes(Map<String, Object> arguments) {
+        List<String> paths = new ArrayList<>();
+        if (present(arguments, "nsfPath") || config.onlyNsf() != null) {
+            paths.add(allowlisted(nsf(arguments)));
+        } else {
+            paths.addAll(config.allowedNsf);
+        }
+        List<Object> databases = new ArrayList<>();
+        for (String nsf : paths) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("nsfPath", nsf);
+            row.put("schemas", schemas(nsf));
+            databases.add(row);
+        }
+        return Json.write(Map.of("databases", databases));
+    }
+
+    private String getSchema(Map<String, Object> arguments) {
+        String nsf = allowlisted(nsf(arguments));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("nsfPath", nsf);
+        body.put("schemas", schemas(nsf));
+        return Json.write(body);
+    }
+
+    private String enableRest(Map<String, Object> arguments) {
+        String nsf = writable(nsf(arguments));
+        String scope = scopeName(arguments, nsf);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("apiName", scope);
+        body.put("schemaName", scope);
+        body.put("nsfPath", nsf);
+        body.put("isActive", true);
+        KyberExchange writer = writer();
+        try {
+            return writer.exchange(
+                    "POST",
+                    "/api/setup-v1/admin/scope?createSchema=true",
+                    Json.write(body),
+                    JSON);
+        } catch (KyberException ex) {
+            if (schemas(nsf).isEmpty()) {
+                throw ex;
+            }
+            return writer.exchange(
+                    "POST",
+                    "/api/setup-v1/admin/scope",
+                    Json.write(body),
+                    JSON);
+        }
+    }
+
+    private String listDocuments(Map<String, Object> arguments) {
+        String scope = scopeFor(arguments);
+        String view = Json.string(arguments.get("view"));
+        if (view == null || view.isBlank()) {
+            return drapi.get("/api/v1/lists?" + KyberClient.query("dataSource", scope));
+        }
+        return drapi.get("/api/v1/lists/" + KyberClient.pathSegment(view.trim())
+                + "?" + KyberClient.query("dataSource", scope));
+    }
+
+    private String getDocument(Map<String, Object> arguments) {
+        String id = unid(arguments);
+        String scope = scopeFor(arguments);
+        return drapi.get("/api/v1/document/" + id
+                + "?" + KyberClient.query("dataSource", scope));
+    }
+
+    private String queryDocuments(Map<String, Object> arguments) {
+        String scope = scopeFor(arguments);
+        String query = required(arguments, "query");
+        String mode = mode(arguments);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("query", query);
+        body.put("mode", mode);
+        return exchange().exchange(
+                "POST",
+                "/api/v1/query?" + KyberClient.query("dataSource", scope)
+                        + "&" + KyberClient.query("action", "execute")
+                        + "&" + KyberClient.query("mode", mode),
+                Json.write(body),
+                JSON);
+    }
+
+    private String createDocument(Map<String, Object> arguments) {
+        String nsf = writable(nsf(arguments));
+        Map<String, Object> document = document(arguments, true);
+        String scope = scopeForNsf(nsf, arguments);
+        return writer().exchange(
+                "POST",
+                "/api/v1/document?" + KyberClient.query("dataSource", scope),
+                Json.write(document),
+                JSON);
+    }
+
+    private String updateDocument(Map<String, Object> arguments) {
+        String nsf = writable(nsf(arguments));
+        String id = unid(arguments);
+        Map<String, Object> document = document(arguments, false);
+        String scope = scopeForNsf(nsf, arguments);
+        return writer().exchange(
+                "PATCH",
+                "/api/v1/document/" + id
+                        + "?" + KyberClient.query("dataSource", scope)
+                        + "&" + KyberClient.query("mode", mode(arguments)),
+                Json.write(document),
+                JSON);
+    }
+
+    private String deleteDocument(Map<String, Object> arguments) {
+        String nsf = writable(nsf(arguments));
+        String id = unid(arguments);
+        String scope = scopeForNsf(nsf, arguments);
+        return writer().exchange(
+                "DELETE",
+                "/api/v1/document/" + id
+                        + "?" + KyberClient.query("dataSource", scope),
+                null,
+                null);
+    }
+
+    private String scopeFor(Map<String, Object> arguments) {
+        return scopeForNsf(allowlisted(nsf(arguments)), arguments);
+    }
+
+    private String scopeForNsf(String nsf, Map<String, Object> arguments) {
+        List<Object> found = schemas(nsf);
+        if (found.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "NSF has no DRAPI schema: " + nsf + ". Call enable_rest first.");
+        }
+        String requested = Json.string(arguments.get("scope"));
+        if (requested != null && !requested.isBlank()) {
+            String wanted = requested.trim();
+            for (Object item : found) {
+                if (wanted.equalsIgnoreCase(schemaName(item))) {
+                    return schemaName(item);
+                }
+            }
+            throw new IllegalArgumentException("scope is not on this NSF: " + wanted);
+        }
+        if (found.size() == 1) {
+            String name = schemaName(found.get(0));
+            if (name == null || name.isBlank()) {
+                throw new IllegalArgumentException("DRAPI schema on " + nsf + " has no scope name");
+            }
+            return name;
+        }
+        throw new IllegalArgumentException("scope is required when the NSF has more than one DRAPI schema");
+    }
+
+    private List<Object> schemas(String nsf) {
+        String raw = drapi.get("/api/setup-v1/schemas?" + KyberClient.query("nsfPath", nsf));
+        Object parsed;
+        try {
+            parsed = Json.parse(raw);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("DRAPI schema list was not JSON");
+        }
+        if (parsed instanceof List<?> list) {
+            return new ArrayList<>(list);
+        }
+        if (parsed instanceof Map<?, ?>) {
+            Map<String, Object> object = Json.object(parsed);
+            Object nested = object.get("schemas");
+            if (nested instanceof List<?> list) {
+                return new ArrayList<>(list);
+            }
+            if (schemaName(object) != null) {
+                return List.of(object);
+            }
+        }
+        return List.of();
+    }
+
+    private static String schemaName(Object item) {
+        if (item instanceof String text) {
+            return text;
+        }
+        if (!(item instanceof Map<?, ?>)) {
+            return null;
+        }
+        Map<String, Object> schema = Json.object(item);
+        for (String key : List.of("schemaName", "apiName", "name", "configName")) {
+            String value = Json.string(schema.get(key));
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private String scopeName(Map<String, Object> arguments, String nsf) {
+        String requested = Json.string(arguments.get("scope"));
+        if (requested != null && !requested.isBlank()) {
+            return safeScope(requested.trim());
+        }
+        String file = nsf;
+        int slash = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'));
+        if (slash >= 0) {
+            file = file.substring(slash + 1);
+        }
+        int dot = file.lastIndexOf('.');
+        if (dot > 0) {
+            file = file.substring(0, dot);
+        }
+        return safeScope(file.toLowerCase(Locale.ROOT));
+    }
+
+    private static String safeScope(String scope) {
+        if (!scope.matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
+            throw new IllegalArgumentException("scope must be a DRAPI scope name");
+        }
+        return scope;
+    }
+
+    private Map<String, Object> document(Map<String, Object> arguments, boolean create) {
+        Object raw = arguments.get("document");
+        if (raw == null) {
+            raw = arguments.get("fields");
+        }
+        if (!(raw instanceof Map<?, ?>)) {
+            throw new IllegalArgumentException("document must be an object of fields");
+        }
+        Map<String, Object> document = new LinkedHashMap<>(Json.object(raw));
+        if (create) {
+            String form = Json.string(document.get("Form"));
+            if (form == null || form.isBlank()) {
+                throw new IllegalArgumentException("document.Form is required");
+            }
+        }
+        if (document.isEmpty()) {
+            throw new IllegalArgumentException("document must be an object of fields");
+        }
+        return document;
+    }
+
+    private static String unid(Map<String, Object> arguments) {
+        String unid = required(arguments, "unid");
+        if (!unid.matches("[0-9A-Fa-f]{32}")) {
+            throw new IllegalArgumentException("unid must be 32 hex digits");
+        }
+        return unid;
+    }
+
+    private static String mode(Map<String, Object> arguments) {
+        String mode = Json.string(arguments.get("mode"));
+        if (mode == null || mode.isBlank()) {
+            return "default";
+        }
+        return mode.trim();
+    }
+
+    private String nsf(Map<String, Object> arguments) {
+        String given = Json.string(arguments.get("nsfPath"));
+        String path = (given == null || given.isBlank()) ? config.onlyNsf() : given;
+        if (path == null) {
+            throw new IllegalArgumentException(
+                    "nsfPath is required when more than one database is allowlisted ("
+                            + String.join(", ", config.allowedNsf) + ")");
+        }
+        return path;
+    }
+
+    private String allowlisted(String path) {
+        String normalized = AldhaniConfig.normalizeNsf(path);
+        if (!config.allows(normalized)) {
+            throw new IllegalArgumentException("NSF is not in the Aldhani allowlist: " + normalized);
+        }
+        return normalized;
+    }
+
+    private String writable(String path) {
+        if (!config.allowWrite) {
+            throw new IllegalArgumentException("Aldhani writes are off");
+        }
+        String nsf = allowlisted(path);
+        if (!config.writes(nsf)) {
+            throw new IllegalArgumentException("NSF is not writable through Aldhani: " + nsf);
+        }
+        return nsf;
+    }
+
+    private KyberExchange writer() {
+        if (!config.allowWrite) {
+            throw new IllegalArgumentException("Aldhani writes are off");
+        }
+        return exchange();
+    }
+
+    private KyberExchange exchange() {
+        if (drapi instanceof KyberExchange exchange) {
+            return exchange;
+        }
+        throw new IllegalArgumentException("DRAPI client cannot write");
+    }
+
+    private static boolean present(Map<String, Object> arguments, String key) {
+        String value = Json.string(arguments.get(key));
+        return value != null && !value.isBlank();
+    }
+
+    private static String required(Map<String, Object> arguments, String key) {
+        String value = Json.string(arguments.get(key));
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(key + " is required");
+        }
+        return value.trim();
+    }
+}

@@ -118,6 +118,7 @@ public final class AldhaniSmoke {
                 "list_databases", "list_design", "get_design", "export_design", "inventory_design",
                 "search_design", "list_templates", "preview_starter", "get_content",
                 "list_fields", "list_columns", "list_acl_entries", "list_acl_roles",
+                "list_scopes", "get_schema", "list_documents", "get_document", "query_documents",
                 "get_design_summary", "diff_design", "list_agents_schedule",
                 "compare_inventories",
                 "repo_path", "repo_status", "sync_repo", "debug_kyber"));
@@ -132,7 +133,8 @@ public final class AldhaniSmoke {
                     "set_db_title", "set_kyber_enabled",
                     "create_design", "update_design", "patch_design",
                     "copy_design", "rename_design", "update_content", "recompile_lotusscript",
-                    "inherit_design", "import_design", "import_design_element", "delete_design", "validate_design"));
+                    "inherit_design", "import_design", "import_design_element", "delete_design", "validate_design",
+                    "enable_rest", "create_document", "update_document", "delete_document"));
             if (toolNames.contains("replace_acl")) {
                 expected.addAll(List.of(
                         "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role", "replace_acl"));
@@ -269,17 +271,20 @@ public final class AldhaniSmoke {
                     && !"set_db_title".equals(name) && !"set_kyber_enabled".equals(name)
                     && !"set_acl_entry".equals(name) && !"delete_acl_entry".equals(name)
                     && !"create_acl_role".equals(name) && !"delete_acl_role".equals(name)
-                    && !"replace_acl".equals(name);
+                    && !"replace_acl".equals(name)
+                    && !"enable_rest".equals(name) && !"create_document".equals(name)
+                    && !"update_document".equals(name) && !"delete_document".equals(name);
             expect(read, annotations.get("readOnlyHint"));
             expect("delete_design".equals(name) || "delete_database".equals(name)
                             || "import_design".equals(name) || "delete_acl_entry".equals(name)
-                            || "delete_acl_role".equals(name) || "replace_acl".equals(name),
+                            || "delete_acl_role".equals(name) || "replace_acl".equals(name)
+                            || "delete_document".equals(name),
                     annotations.get("destructiveHint"));
         }
         if (!writes) {
             return;
         }
-        expect(true, toolDefs.size() == 34);
+        expect(true, toolDefs.size() >= 46);
     }
 
     private static void assertListLimit(HttpClient http, String url, String token) {

@@ -136,10 +136,12 @@ final class DesignTools {
 
     private final AldhaniConfig config;
     private final KyberGet kyber;
+    private final DocumentTools documents;
 
     DesignTools(AldhaniConfig config, KyberGet kyber) {
         this.config = config;
         this.kyber = kyber;
+        this.documents = new DocumentTools(config, kyber);
     }
 
     ToolResult call(String name, Map<String, Object> arguments) {
@@ -188,6 +190,9 @@ final class DesignTools {
                 case "import_design_element" -> importDesignElement(arguments);
                 case "delete_design" -> deleteDesign(arguments);
                 case "validate_design" -> validateDesign(arguments);
+                case "list_scopes", "get_schema", "list_documents", "get_document", "query_documents",
+                        "enable_rest", "create_document", "update_document", "delete_document" ->
+                        documents.call(name, arguments);
                 default -> throw new IllegalArgumentException("Unknown tool " + name);
             };
             return new ToolResult(clip(text), false);
@@ -2127,17 +2132,15 @@ final class DesignTools {
     }
 
     Set<String> names() {
-        if (!config.allowWrite) {
-            return READ_NAMES;
+        Set<String> names = new LinkedHashSet<>(config.allowWrite ? WRITE_NAMES : READ_NAMES);
+        names.addAll(DocumentTools.READ_NAMES);
+        if (config.allowWrite) {
+            names.addAll(DocumentTools.WRITE_NAMES);
         }
-        if (!config.allowAclWrite && !config.allowDatabaseDelete) {
-            return WRITE_NAMES;
-        }
-        Set<String> names = new LinkedHashSet<>(WRITE_NAMES);
-        if (config.allowAclWrite) {
+        if (config.allowWrite && config.allowAclWrite) {
             names.addAll(ACL_WRITE_NAMES);
         }
-        if (config.allowDatabaseDelete) {
+        if (config.allowWrite && config.allowDatabaseDelete) {
             names.addAll(DATABASE_DELETE_NAMES);
         }
         return Set.copyOf(names);
