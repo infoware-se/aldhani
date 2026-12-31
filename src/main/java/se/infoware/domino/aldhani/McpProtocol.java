@@ -406,6 +406,52 @@ final class McpProtocol {
                 List.of(),
                 read));
         definitions.add(tool(
+                "list_scopes",
+                "Lists DRAPI schemas for allowlisted NSFs. "
+                        + "A Kyber NSF has no document scope until enable_rest creates one. "
+                        + "The agent passes nsfPath; the DRAPI dataSource name stays inside Aldhani unless several schemas exist.",
+                Map.of(
+                        "nsfPath", prop("string", "NSF path. Omit to report every allowlisted database.")),
+                List.of(),
+                read));
+        definitions.add(tool(
+                "get_schema",
+                "Reads the DRAPI REST schemas stored for one allowlisted NSF.",
+                Map.of(
+                        "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                List.of(),
+                read));
+        definitions.add(tool(
+                "list_documents",
+                "Lists DRAPI views for the NSF scope, or the rows of one view or folder. "
+                        + "Call enable_rest first when the NSF has no schema.",
+                Map.of(
+                        "view", prop("string", "View or folder name. Omit to list the views available on the scope."),
+                        "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                        "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                List.of(),
+                read));
+        definitions.add(tool(
+                "get_document",
+                "Reads one application document by UNID from the NSF scope.",
+                Map.of(
+                        "unid", prop("string", "Document UNID, 32 hex digits."),
+                        "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                        "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                List.of("unid"),
+                read));
+        definitions.add(tool(
+                "query_documents",
+                "Runs a DQL query against the NSF scope. Writes nothing. "
+                        + "The schema must allow DQL.",
+                Map.of(
+                        "query", prop("string", "DQL query, for example Form = 'Customer'."),
+                        "mode", prop("string", "Schema mode. Default default."),
+                        "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                        "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                List.of("query"),
+                read));
+        definitions.add(tool(
                 "get_design_summary",
                 "Compact inventory for one design note: aliases, kind, comment, agent trigger/schedule, "
                         + "field or column counts, view forms. DXL omitted unless includeDxl is true. "
@@ -707,6 +753,45 @@ final class McpProtocol {
                             "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
                     List.of("elements"),
                     read));
+            definitions.add(tool(
+                    "enable_rest",
+                    "Creates or refreshes a DRAPI schema from the NSF and attaches a scope, "
+                            + "so an allowlisted database can receive documents. Requires allowWrite.",
+                    Map.of(
+                            "scope", prop("string", "DRAPI scope name. Defaults to the NSF file name without the extension."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of(),
+                    hints(false, false, true)));
+            definitions.add(tool(
+                    "create_document",
+                    "Creates one application document via DRAPI POST /document. Requires allowWrite. "
+                            + "document must include Form.",
+                    Map.of(
+                            "document", prop("object", "Document fields, including Form."),
+                            "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of("document"),
+                    hints(false, false, false)));
+            definitions.add(tool(
+                    "update_document",
+                    "Updates fields on one application document via DRAPI PATCH /document/{unid}. Requires allowWrite.",
+                    Map.of(
+                            "unid", prop("string", "Document UNID, 32 hex digits."),
+                            "document", prop("object", "Fields to change."),
+                            "mode", prop("string", "Schema mode. Default default."),
+                            "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of("unid", "document"),
+                    hints(false, false, true)));
+            definitions.add(tool(
+                    "delete_document",
+                    "Deletes one application document via DRAPI DELETE /document/{unid}. Requires allowWrite.",
+                    Map.of(
+                            "unid", prop("string", "Document UNID, 32 hex digits."),
+                            "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of("unid"),
+                    hints(false, true, true)));
         }
         if (tools.aclWritesEnabled()) {
             definitions.add(tool(
@@ -802,14 +887,16 @@ final class McpProtocol {
             case "list_design", "get_design", "export_design", "get_content", "preview_starter",
                     "list_fields", "list_columns", "get_design_summary", "diff_design",
                     "list_agents_schedule", "compare_inventories", "list_acl_entries",
-                    "list_acl_roles" ->
+                    "list_acl_roles", "list_scopes", "get_schema", "list_documents",
+                    "get_document", "query_documents" ->
                     designObjectSchema();
             case "list_templates", "create_database", "create_database_from_template", "delete_database",
                     "set_db_title", "set_kyber_enabled", "recompile_lotusscript", "inherit_design",
                     "create_design", "update_design", "patch_design", "copy_design", "rename_design",
                     "update_content", "import_design", "import_design_element", "delete_design",
                     "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role",
-                    "replace_acl" ->
+                    "replace_acl", "enable_rest", "create_document", "update_document",
+                    "delete_document" ->
                     objectSchema();
             default -> null;
         };
@@ -974,6 +1061,7 @@ final class McpProtocol {
                 + "A bulk ACL DXL replacement stays off until allowAclWrite is true. "
                 + "Database delete stays off until allowDatabaseDelete is true. "
                 + "list_acl_entries and list_acl_roles read structured ACL without DXL. "
+                + "list_scopes, get_schema, list_documents, get_document, and query_documents read DRAPI document access for an allowlisted NSF. "
                 + "Prompts review_design and explain_design say how to read one element. "
                 + "Send the caller token as Authorization: Aldhani or X-Aldhani-Token "
                 + "(OAuth access tokens use the same headers; Domino may swallow Authorization: Bearer). ";
@@ -985,7 +1073,8 @@ final class McpProtocol {
                     + "and delete_design change design. "
                     + "import_design writes a full export document to an allowlisted NSF. "
                     + "Residual notes use type designnote. "
-                    + "validate_design writes nothing. Bulk ACL DXL replace stays off until allowAclWrite is true.";
+                    + "validate_design writes nothing. Bulk ACL DXL replace stays off until allowAclWrite is true. "
+                    + "enable_rest, create_document, update_document, and delete_document write DRAPI documents when allowWrite is true.";
             if (tools.databaseDeletesEnabled()) {
                 writes += " delete_database deletes one allowlisted KyberEnabled NSF when allowDatabaseDelete is true.";
             } else {
