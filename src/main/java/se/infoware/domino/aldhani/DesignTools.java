@@ -53,7 +53,7 @@ final class DesignTools {
             "inherit_design", "import_design", "import_design_element", "delete_design", "validate_design");
     /** Listed only when {@code allowWrite} and {@code allowAclWrite} are both true. */
     private static final Set<String> ACL_WRITE_NAMES = Set.of(
-            "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role");
+            "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role", "replace_acl");
     /** Listed only when {@code allowWrite} and {@code allowDatabaseDelete} are both true. */
     private static final Set<String> DATABASE_DELETE_NAMES = Set.of("delete_database");
     private static final int SKIPPED_DETAIL_LIMIT = 50;
@@ -166,6 +166,7 @@ final class DesignTools {
                 case "delete_acl_entry" -> deleteAclEntry(arguments);
                 case "create_acl_role" -> createAclRole(arguments);
                 case "delete_acl_role" -> deleteAclRole(arguments);
+                case "replace_acl" -> replaceAcl(arguments);
                 case "repo_path" -> RepoLayout.describe(arguments);
                 case "repo_status" -> Json.write(RepoSync.status(config));
                 case "sync_repo" -> syncRepo(arguments);
@@ -318,6 +319,9 @@ final class DesignTools {
         String nsf = writableNsf(arguments);
         String dxl = dxl(arguments, true);
         rejectKind(arguments);
+        if ("acl".equals(kind.path)) {
+            return replaceAcl(arguments);
+        }
         if (kind.singleton) {
             if (!UPDATABLE_NOTES.contains(kind.path)) {
                 throw new IllegalArgumentException(kind.path + " cannot be replaced through Aldhani");
@@ -574,6 +578,28 @@ final class DesignTools {
                         + "?" + KyberClient.query("nsfPath", nsf),
                 null,
                 null));
+    }
+
+    /**
+     * Full ACL replace from DXL. Listed only when ACL writes are on. Kyber keeps the Manager
+     * check and refuses a body that drops {@code -Default-} or {@code LocalDomainServers}.
+     */
+    private String replaceAcl(Map<String, Object> arguments) {
+        if (!config.allowAclWrite) {
+            throw new IllegalArgumentException("acl cannot be replaced through Aldhani");
+        }
+        KyberExchange writer = aclWriter();
+        String nsf = requireAclWritable(nsf(arguments));
+        if (present(arguments, "name")) {
+            throw new IllegalArgumentException("acl has no element name");
+        }
+        rejectKind(arguments);
+        String dxl = dxl(arguments, true);
+        return finish(nsf, writer.exchange(
+                "PUT",
+                "/api/kyber-v1/acl?" + KyberClient.query("nsfPath", nsf),
+                dxl,
+                XML));
     }
 
     private static List<String> stringArray(Map<String, Object> arguments, String key) {
@@ -1078,7 +1104,7 @@ final class DesignTools {
         KyberExchange writer = writer();
         DesignKind kind = resolve(required(arguments, "type"));
         if ("acl".equals(kind.path)) {
-            throw new IllegalArgumentException("acl cannot be replaced through Aldhani");
+            return replaceAcl(arguments);
         }
         if (kind.singleton && !UPDATABLE_NOTES.contains(kind.path) && !CREATABLE_NOTES.contains(kind.path)) {
             throw new IllegalArgumentException(kind.path + " cannot be upserted through Aldhani");

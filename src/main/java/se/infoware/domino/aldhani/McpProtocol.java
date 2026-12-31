@@ -578,7 +578,7 @@ final class McpProtocol {
             definitions.add(tool(
                     "update_design",
                     "Replaces one existing design element or database note with DXL. "
-                            + "acl cannot be replaced. applicationproperties and dbicon can. "
+                            + "acl is replaced only when allowAclWrite is true. applicationproperties and dbicon can. "
                             + "Use dxlParts instead of dxl when the host truncates a single large string.",
                     Map.of(
                             "type", prop("string", typeDescription()),
@@ -675,7 +675,7 @@ final class McpProtocol {
                     "import_design_element",
                     "Creates or replaces one design note from DXL via Kyber PUT /upsert. "
                             + "Preserves note UNID on replace. Use import_design for a full NSF import. "
-                            + "acl cannot be replaced. Prefer create_design or update_design when the note "
+                            + "acl is replaced only when allowAclWrite is true. Prefer create_design or update_design when the note "
                             + "existence is already known. Use dxlParts for oversized DXL strings.",
                     Map.of(
                             "type", prop("string", typeDescription()),
@@ -713,7 +713,7 @@ final class McpProtocol {
                     "set_acl_entry",
                     "Creates or replaces one ACL entry via Kyber PUT /acl/entries/{name}. "
                             + "Requires allowAclWrite. Roles must already exist. "
-                            + "Bulk ACL DXL replace remains unavailable.",
+                            + "Use replace_acl to replace the whole ACL from DXL.",
                     Map.of(
                             "name", prop("string", "ACL entry name (for example -Default- or a person/group)."),
                             "level", prop("string", "Access level (noaccess, depositor, reader, author, editor, designer, manager)."),
@@ -748,6 +748,18 @@ final class McpProtocol {
                             "name", prop("string", "Role name."),
                             "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
                     List.of("name"),
+                    hints(false, true, true)));
+            definitions.add(tool(
+                    "replace_acl",
+                    "Replaces the database ACL from DXL via Kyber PUT /acl. "
+                            + "Requires allowAclWrite. Kyber requires Manager and keeps -Default- and LocalDomainServers. "
+                            + "ACL delete stays refused. Use dxlParts when the host truncates a single large string.",
+                    Map.of(
+                            "dxl", prop("string", "Replacement ACL DXL. Not with dxlParts."),
+                            "dxlParts", prop("array",
+                                    "Ordered DXL fragments joined before the write when one string would be too large."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of(),
                     hints(false, true, true)));
         }
         return definitions;
@@ -796,7 +808,8 @@ final class McpProtocol {
                     "set_db_title", "set_kyber_enabled", "recompile_lotusscript", "inherit_design",
                     "create_design", "update_design", "patch_design", "copy_design", "rename_design",
                     "update_content", "import_design", "import_design_element", "delete_design",
-                    "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role" ->
+                    "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role",
+                    "replace_acl" ->
                     objectSchema();
             default -> null;
         };
@@ -958,7 +971,7 @@ final class McpProtocol {
                 + "repo_status reports synced trees under repoRoot. "
                 + "When repoRoot is set, a design write or delete refreshes that NSF in the repository, and sync_repo refreshes every NSF in repoNsf. "
                 + "debug_kyber shows the last Kyber path and HTTP status without tokens. "
-                + "A bulk ACL DXL replacement is not a tool. "
+                + "A bulk ACL DXL replacement stays off until allowAclWrite is true. "
                 + "Database delete stays off until allowDatabaseDelete is true. "
                 + "list_acl_entries and list_acl_roles read structured ACL without DXL. "
                 + "Prompts review_design and explain_design say how to read one element. "
@@ -972,17 +985,17 @@ final class McpProtocol {
                     + "and delete_design change design. "
                     + "import_design writes a full export document to an allowlisted NSF. "
                     + "Residual notes use type designnote. "
-                    + "validate_design writes nothing. Bulk ACL DXL replace remains unavailable.";
+                    + "validate_design writes nothing. Bulk ACL DXL replace stays off until allowAclWrite is true.";
             if (tools.databaseDeletesEnabled()) {
                 writes += " delete_database deletes one allowlisted KyberEnabled NSF when allowDatabaseDelete is true.";
             } else {
                 writes += " Database delete stays off until allowDatabaseDelete is true.";
             }
             if (tools.aclWritesEnabled()) {
-                return writes + " set_acl_entry, delete_acl_entry, create_acl_role, and delete_acl_role "
-                        + "change ACL entries/roles when allowAclWrite is true.";
+                return writes + " set_acl_entry, delete_acl_entry, create_acl_role, delete_acl_role, and replace_acl "
+                        + "change the ACL when allowAclWrite is true. ACL delete stays refused.";
             }
-            return writes + " ACL entry/role writes stay off until allowAclWrite is true.";
+            return writes + " ACL writes stay off until allowAclWrite is true.";
         }
         return text + "Writes are off.";
     }

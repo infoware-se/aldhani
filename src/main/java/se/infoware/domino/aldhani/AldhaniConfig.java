@@ -21,8 +21,8 @@ final class AldhaniConfig {
     final boolean insecureTls;
     final boolean allowWrite;
     /**
-     * Opt-in for ACL entry/role CRUD tools. Requires {@link #allowWrite}. Bulk {@code PUT /acl}
-     * remains refused regardless.
+     * Opt-in for ACL writes, including entry/role CRUD and a full {@code PUT /acl} replace.
+     * Requires {@link #allowWrite}.
      */
     final boolean allowAclWrite;
     /**
@@ -201,7 +201,7 @@ final class AldhaniConfig {
         }
     }
 
-    /** True when ACL entry/role tools may mutate this NSF ({@link #allowAclWrite} + {@link #writes}). */
+    /** True when ACL tools may mutate this NSF ({@link #allowAclWrite} + {@link #writes}). */
     boolean writesAcl(String path) {
         return allowAclWrite && writes(path);
     }

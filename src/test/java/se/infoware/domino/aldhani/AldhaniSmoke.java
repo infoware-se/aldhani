@@ -117,7 +117,8 @@ public final class AldhaniSmoke {
         List<String> expected = new ArrayList<>(List.of(
                 "list_databases", "list_design", "get_design", "export_design", "inventory_design",
                 "search_design", "list_templates", "preview_starter", "get_content",
-                "list_fields", "list_columns", "get_design_summary", "diff_design", "list_agents_schedule",
+                "list_fields", "list_columns", "list_acl_entries", "list_acl_roles",
+                "get_design_summary", "diff_design", "list_agents_schedule",
                 "compare_inventories",
                 "repo_path", "repo_status", "sync_repo", "debug_kyber"));
         boolean writes = toolNames.contains("create_design");
@@ -132,6 +133,10 @@ public final class AldhaniSmoke {
                     "create_design", "update_design", "patch_design",
                     "copy_design", "rename_design", "update_content", "recompile_lotusscript",
                     "inherit_design", "import_design", "import_design_element", "delete_design", "validate_design"));
+            if (toolNames.contains("replace_acl")) {
+                expected.addAll(List.of(
+                        "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role", "replace_acl"));
+            }
         }
         expect(expected, toolNames);
         for (Object item : toolDefs) {
@@ -261,10 +266,14 @@ public final class AldhaniSmoke {
                     && !"delete_design".equals(name) && !"sync_repo".equals(name)
                     && !"create_database".equals(name) && !"create_database_from_template".equals(name)
                     && !"delete_database".equals(name)
-                    && !"set_db_title".equals(name) && !"set_kyber_enabled".equals(name);
+                    && !"set_db_title".equals(name) && !"set_kyber_enabled".equals(name)
+                    && !"set_acl_entry".equals(name) && !"delete_acl_entry".equals(name)
+                    && !"create_acl_role".equals(name) && !"delete_acl_role".equals(name)
+                    && !"replace_acl".equals(name);
             expect(read, annotations.get("readOnlyHint"));
             expect("delete_design".equals(name) || "delete_database".equals(name)
-                            || "import_design".equals(name),
+                            || "import_design".equals(name) || "delete_acl_entry".equals(name)
+                            || "delete_acl_role".equals(name) || "replace_acl".equals(name),
                     annotations.get("destructiveHint"));
         }
         if (!writes) {
@@ -369,6 +378,7 @@ public final class AldhaniSmoke {
             expect(Boolean.TRUE, good.get("valid"));
             String aclBefore = singletonDxl(http, url, token, "acl");
             expectError(http, url, token, "update_design", Map.of("type", "acl", "dxl", "<acl/>", "nsfPath", NSF));
+            expectError(http, url, token, "replace_acl", Map.of("dxl", "<acl/>", "nsfPath", NSF));
             expectError(http, url, token, "delete_design", Map.of("type", "dbicon", "nsfPath", NSF));
             expectError(http, url, token, "create_design", Map.of("type", "applicationproperties", "nsfPath", NSF));
             expect(aclBefore, singletonDxl(http, url, token, "acl"));
