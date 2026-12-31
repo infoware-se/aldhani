@@ -119,6 +119,7 @@ public final class AldhaniSmoke {
                 "search_design", "list_templates", "preview_starter", "get_content",
                 "list_fields", "list_columns", "list_acl_entries", "list_acl_roles",
                 "list_scopes", "get_schema", "list_documents", "get_document", "query_documents",
+                "run_formula", "query_formula",
                 "get_design_summary", "diff_design", "list_agents_schedule",
                 "compare_inventories",
                 "repo_path", "repo_status", "sync_repo", "debug_kyber"));
@@ -288,7 +289,7 @@ public final class AldhaniSmoke {
         if (!writes) {
             return;
         }
-        expect(true, toolDefs.size() >= 46);
+        expect(true, toolDefs.size() >= 48);
     }
 
     private static void assertListLimit(HttpClient http, String url, String token) {

@@ -452,6 +452,33 @@ final class McpProtocol {
                 List.of("query"),
                 read));
         definitions.add(tool(
+                "run_formula",
+                "Evaluates a Domino formula via DRAPI POST /run/formula. Writes nothing unless save is true. "
+                        + "Pass an optional document unid, or a DQL query, but not both. "
+                        + "save requires allowWrite.",
+                Map.of(
+                        "formula", prop("string", "Domino formula to evaluate."),
+                        "unid", prop("string", "Optional document UNID, 32 hex digits."),
+                        "query", prop("string", "Optional DQL query. Not with unid."),
+                        "save", prop("boolean", "When true, save computed values. Requires allowWrite. Default false."),
+                        "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                        "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                List.of("formula"),
+                read));
+        definitions.add(tool(
+                "query_formula",
+                "Runs a Domino formula query via DRAPI POST /queryformula and returns documents. Writes nothing.",
+                Map.of(
+                        "formula", prop("string", "Formula query, for example Form = 'Memo'."),
+                        "query", prop("string", "Same as formula. Use one of formula or query."),
+                        "mode", prop("string", "Schema mode. Omit to use DRAPI's queryformula default."),
+                        "count", prop("integer", "Maximum documents to return."),
+                        "start", prop("integer", "Zero-based start index."),
+                        "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                        "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                List.of(),
+                read));
+        definitions.add(tool(
                 "get_design_summary",
                 "Compact inventory for one design note: aliases, kind, comment, agent trigger/schedule, "
                         + "field or column counts, view forms. DXL omitted unless includeDxl is true. "
@@ -915,7 +942,7 @@ final class McpProtocol {
                     "list_fields", "list_columns", "get_design_summary", "diff_design",
                     "list_agents_schedule", "compare_inventories", "list_acl_entries",
                     "list_acl_roles", "list_scopes", "get_schema", "list_documents",
-                    "get_document", "query_documents" ->
+                    "get_document", "query_documents", "run_formula", "query_formula" ->
                     designObjectSchema();
             case "list_templates", "create_database", "create_database_from_template", "delete_database",
                     "set_db_title", "set_kyber_enabled", "recompile_lotusscript", "inherit_design",
@@ -1089,7 +1116,7 @@ final class McpProtocol {
                 + "Database delete stays off until allowDatabaseDelete is true. "
                 + "Agent run stays off until allowAgentRun is true. "
                 + "list_acl_entries and list_acl_roles read structured ACL without DXL. "
-                + "list_scopes, get_schema, list_documents, get_document, and query_documents read DRAPI document access for an allowlisted NSF. "
+                + "list_scopes, get_schema, list_documents, get_document, query_documents, run_formula, and query_formula read DRAPI document access for an allowlisted NSF. "
                 + "Prompts review_design and explain_design say how to read one element. "
                 + "Send the caller token as Authorization: Aldhani or X-Aldhani-Token "
                 + "(OAuth access tokens use the same headers; Domino may swallow Authorization: Bearer). ";
