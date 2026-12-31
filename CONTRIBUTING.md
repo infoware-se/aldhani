@@ -29,7 +29,7 @@ Coding rules live in [CODING_STANDARDS.md](CODING_STANDARDS.md). Public product 
 1. Keep the change focused.
 2. Run `.\build.ps1` locally when you can.
 3. Update the version together in `build.ps1`, `feature.xml`, `MANIFEST.MF`, and `McpProtocol.VERSION` when you ship a release. Keep the README version line and jar paths in sync (`.\tools\check-version-sync.ps1` / CI `verify`).
-4. After merge to `main`, push tag `vX.Y.Z`. The **Release** workflow builds with `javax.servlet-api`, creates the GitHub release, and attaches `infoware-aldhani-X.Y.Z.jar`, the SHA-256 file, and the CycloneDX SBOM. The tag version must match `build.ps1`. GitHub artifact attestation then signs the published JAR.
+4. After merge to `main`, push tag `vX.Y.Z`. The **Release** workflow builds with `javax.servlet-api`, creates the GitHub release, attaches `infoware-aldhani-X.Y.Z.jar`, the SHA-256 file, and the CycloneDX SBOM, then signs the published JAR. The tag version must match `build.ps1`.
 
 **CI:** this repository stays public. `verify` checks version sync. `build` compiles the servlet and runs `AldhaniSelfTest`. `spotbugs` runs Find Security Bugs on the compiled classes. CodeQL advanced setup scans `java` and `actions`, including Dependabot pull requests. `fuzz` runs Jazzer against `Json` and is not a merge gate. OpenSSF Scorecard runs on `main` and is not a merge gate. GitHub Actions are pinned to commit SHAs. Smoke stays on the lab host. The coding rules are in [CODING_STANDARDS.md](CODING_STANDARDS.md). The public product rules are in [PUBLIC_STANDARDS.md](PUBLIC_STANDARDS.md).
 

@@ -75,7 +75,7 @@ Comments, commit messages, and documentation are English.
 - A release uses a `vX.Y.Z` tag. The Release workflow builds with `javax.servlet-api`, attaches `infoware-aldhani-X.Y.Z.jar`, the SHA-256 file, and the CycloneDX SBOM, then publishes.
 - GitHub immutable releases stay on for future releases. The tag and assets stay locked after publication.
 - The release note includes the JAR SHA-256.
-- After the release is published, GitHub artifact attestation signs the JAR with SLSA provenance and a CycloneDX SBOM predicate.
+- The Release workflow then signs the published JAR with SLSA provenance and a CycloneDX SBOM predicate. The separate attestation workflow can re-sign a tag.
 - Version numbers stay in sync across `build.ps1`, `feature.xml`, `MANIFEST.MF`, `McpProtocol.VERSION`, and the README.
 - Yavin deploys that JAR onto hosts. This repository does not install onto live servers from CI.
 
