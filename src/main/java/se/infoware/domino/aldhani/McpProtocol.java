@@ -448,8 +448,9 @@ final class McpProtocol {
         definitions.add(tool(
                 "compare_inventories",
                 "Compares inventory_design for two allowlisted NSFs. "
-                        + "Returns onlyInLeft, onlyInRight, changed (same type/name, different unid), and sameCount. "
-                        + "Does not fetch DXL.",
+                        + "Matches on type and name, or on singleton type when there is no name. "
+                        + "Returns onlyInLeft, onlyInRight, changed (same type/name, different design), and sameCount. "
+                        + "UNID is identity metadata, not the equality test. The result has no DXL.",
                 Map.of(
                         "nsfPath", prop("string", "Left NSF path. Defaults to the only allowed database."),
                         "toNsfPath", prop("string", "Right NSF path. Must be allowlisted and different from nsfPath.")),
@@ -907,7 +908,7 @@ final class McpProtocol {
                 + "Read with inventory_design, list_design, or search_design, then get_design for one element. "
                 + "get_design_summary, list_fields, and list_columns avoid full DXL when only structure is needed. "
                 + "diff_design compares two notes or a note to proposed DXL. list_agents_schedule lists agent triggers. "
-                + "compare_inventories diffs two allowlisted NSF inventories without DXL. "
+                + "compare_inventories diffs two allowlisted NSF inventories by type and name, and counts shared design in sameCount. "
                 + "Large write bodies may use dxlParts (ordered fragments) instead of one dxl string. "
                 + "get_design accepts type and name, or unid or noteId alone. "
                 + "When several databases are allowlisted, pass nsfPath or reuse the session default from the last call that named one. "

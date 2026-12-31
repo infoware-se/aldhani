@@ -17,6 +17,7 @@ public final class AldhaniSelfTest {
         keepsAShortListAndAWholeElement();
         writesStayOffUntilAsked();
         writesThroughKyberWhenAllowed();
+        comparesInventoriesByDesignNotUnid();
         gatesAclWritesUntilAsked();
         wrapsKyberHelpers();
         grantsWritesPerNsf();
@@ -464,14 +465,14 @@ public final class AldhaniSelfTest {
             if (path.contains("nsfPath=app.nsf")) {
                 return """
                         {"nsfPath":"app.nsf","elements":[
-                          {"type":"form","name":"Main","unid":"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"},
-                          {"type":"view","name":"OnlyRight","unid":"DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"}
+                          {"type":"form","name":"Main","unid":"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC","dxl":"<form name='Main'/>"},
+                          {"type":"view","name":"OnlyRight","unid":"DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD","dxl":"<view name='OnlyRight'/>"}
                         ]}""";
             }
             return """
                     {"nsfPath":"aldhanitest.nsf","elements":[
-                      {"type":"form","name":"Main","unid":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},
-                      {"type":"form","name":"OnlyLeft","unid":"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"}
+                      {"type":"form","name":"Main","unid":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","dxl":"<form name='Main'/>"},
+                      {"type":"form","name":"OnlyLeft","unid":"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB","dxl":"<form name='OnlyLeft'/>"}
                     ]}""";
         });
         DesignTools.ToolResult compared = dualTools.call("compare_inventories", Map.of(
@@ -480,8 +481,51 @@ public final class AldhaniSelfTest {
         Map<String, Object> diff = Json.object(Json.parse(compared.text()));
         expect(1, ((List<?>) diff.get("onlyInLeft")).size());
         expect(1, ((List<?>) diff.get("onlyInRight")).size());
+        expect(0, ((List<?>) diff.get("changed")).size());
+        expect(1, ((Number) diff.get("sameCount")).intValue());
+    }
+
+    private static void comparesInventoriesByDesignNotUnid() {
+        DesignTools tools = new DesignTools(AldhaniConfig.parse("""
+                {
+                  "kyberBaseUrl": "https://domino.example",
+                  "kyberUser": "reader",
+                  "kyberPassword": "secret",
+                  "bearerToken": "token",
+                  "allowedNsf": ["aldhanitest.nsf", "app.nsf"]
+                }"""), path -> {
+            if (path.contains("nsfPath=app.nsf")) {
+                return """
+                        {"nsfPath":"app.nsf","elements":[
+                          {"type":"form","name":"Main","unid":"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+                           "dxl":"<form name='Main' replicaid='RIGHT'><noteinfo unid='CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC'/><body>Hello</body></form>"},
+                          {"type":"acl","unid":"DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
+                           "dxl":"<acl><noteinfo unid='DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD'/><aclentry name='-Default-' level='reader'/></acl>"},
+                          {"type":"form","name":"Edited","unid":"EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE",
+                           "dxl":"<form name='Edited'><body>Right</body></form>"}
+                        ]}""";
+            }
+            return """
+                    {"nsfPath":"aldhanitest.nsf","elements":[
+                      {"type":"form","name":"Main","unid":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                       "dxl":"<form name='Main' replicaid='LEFT'><noteinfo unid='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'/><body>Hello</body></form>"},
+                      {"type":"acl","unid":"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+                       "dxl":"<acl><noteinfo unid='BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'/><aclentry name='-Default-' level='reader'/></acl>"},
+                      {"type":"form","name":"Edited","unid":"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+                       "dxl":"<form name='Edited'><body>Left</body></form>"}
+                    ]}""";
+        });
+        DesignTools.ToolResult compared = tools.call("compare_inventories", Map.of(
+                "nsfPath", "aldhanitest.nsf", "toNsfPath", "app.nsf"));
+        expect(false, compared.error());
+        Map<String, Object> diff = Json.object(Json.parse(compared.text()));
+        expect(0, ((List<?>) diff.get("onlyInLeft")).size());
+        expect(0, ((List<?>) diff.get("onlyInRight")).size());
         expect(1, ((List<?>) diff.get("changed")).size());
-        expect(0, ((Number) diff.get("sameCount")).intValue());
+        expect("Edited", Json.object(((List<?>) diff.get("changed")).get(0)).get("name"));
+        expect(2, ((Number) diff.get("sameCount")).intValue());
+        expect(false, compared.text().contains("<form"));
+        expect(false, compared.text().contains("<acl"));
     }
 
     private static void grantsWritesPerNsf() {

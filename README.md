@@ -350,7 +350,7 @@ NSF-wide agent trigger and schedule inventory via Kyber `GET /schedules`. Option
 
 ### compare_inventories
 
-Runs `inventory_design` for `nsfPath` and `toNsfPath` (both allowlisted) and returns `onlyInLeft`, `onlyInRight`, `changed` (same type/name, different `unid`), and `sameCount`. No DXL.
+Runs `inventory_design` for `nsfPath` and `toNsfPath` (both allowlisted) and returns `onlyInLeft`, `onlyInRight`, `changed`, and `sameCount`. Rows match on `type` and `name`, or on singleton type when there is no name. `unid` stays identity metadata. A matched row is `changed` only when the design DXL differs after identity, timestamps, and signer data are stripped. Two freshly created NSFs therefore report shared default design in `sameCount`. The result has no DXL.
 
 ### repo_path
 
