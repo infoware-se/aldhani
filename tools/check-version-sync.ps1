@@ -47,7 +47,9 @@ foreach ($found in $featureVersions) {
 $readme = Join-Path $RepoRoot "README.md"
 $needles = @(
   "Version $version.",
+  "| **Version** | $version |",
   "Shipped in $version.",
+  "infoware-aldhani-$version.jar",
   "target\infoware-aldhani-$version.jar",
   "plugins\se.infoware.domino.aldhani_$version.jar",
   "features\se.infoware.domino.aldhani.feature_$version\"
@@ -58,7 +60,7 @@ foreach ($needle in $needles) {
   }
 }
 
-foreach ($name in @("LICENSE", "SECURITY.md", "PUBLIC_STANDARDS.md")) {
+foreach ($name in @("LICENSE", "SECURITY.md", "PUBLIC_STANDARDS.md", "CODING_STANDARDS.md")) {
   $path = Join-Path $RepoRoot $name
   if (-not (Test-Path $path)) {
     throw "Missing $name"
