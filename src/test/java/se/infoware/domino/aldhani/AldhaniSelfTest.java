@@ -42,6 +42,7 @@ public final class AldhaniSelfTest {
         importsAFullDesignIntoAnAllowlistedNsf();
         replacesTheAclWhenAclWritesAreOn();
         documentsRoundTripThroughDrapi();
+        runsAnAllowlistedAgentWhenAsked();
         System.out.println("aldhani self-test ok");
     }
 
@@ -1494,6 +1495,8 @@ public final class AldhaniSelfTest {
                 "elements", List.of(Map.of("type", "form", "name", "Main", "dxl", "<form/>")))).error());
         expect(true, new DesignTools(sample(), kyber).call("import_design", Map.of(
                 "elements", List.of(Map.of("type", "form", "name", "Main", "dxl", "<form/>")))).error());
+        expect(true, tools.call("import_design", Map.of(
+                "elements", List.of(Map.of("type", "acl", "dxl", "<acl/>")))).error());
 
         McpProtocol protocol = new McpProtocol(tools);
         McpProtocol.HttpReply listed = protocol.handle("""
@@ -1628,6 +1631,98 @@ public final class AldhaniSelfTest {
                   "allowedNsf": ["aldhanitest.nsf"],
                   "allowWrite": true
                 }""");
+    }
+
+    private static void runsAnAllowlistedAgentWhenAsked() {
+        DocumentKyber off = new DocumentKyber();
+        DesignTools writesOnly = new DesignTools(writable(), off);
+        expect(false, writesOnly.agentRunsEnabled());
+        expect(false, writesOnly.names().contains("run_agent"));
+        expect(true, writesOnly.call("run_agent", Map.of("name", "SmokeAgent")).error());
+        expect(0, off.calls.size());
+
+        try {
+            AldhaniConfig.parse("""
+                    {
+                      "kyberBaseUrl": "https://domino.example",
+                      "kyberUser": "reader",
+                      "kyberPassword": "secret",
+                      "bearerToken": "token",
+                      "allowedNsf": ["aldhanitest.nsf"],
+                      "allowAgentRun": true
+                    }""");
+            throw new AssertionError("allowAgentRun without allowWrite");
+        } catch (IllegalArgumentException expected) {
+            expect(true, expected.getMessage().contains("allowAgentRun requires allowWrite"));
+        }
+
+        DocumentKyber kyber = new DocumentKyber();
+        DesignTools tools = new DesignTools(AldhaniConfig.parse("""
+                {
+                  "kyberBaseUrl": "https://domino.example",
+                  "kyberUser": "reader",
+                  "kyberPassword": "secret",
+                  "bearerToken": "token",
+                  "allowedNsf": ["aldhanitest.nsf"],
+                  "allowWrite": true,
+                  "allowAgentRun": true
+                }"""), kyber);
+        expect(true, tools.agentRunsEnabled());
+        expect(true, tools.names().contains("run_agent"));
+        expect(true, tools.names().contains("run_agent_with_context"));
+        expect(48, tools.names().size());
+
+        expect(false, tools.call("run_agent", Map.of(
+                "name", "SmokeAgent",
+                "payload", Map.of("Subject", "Hello"))).error());
+        expect("POST /api/v1/run/agent?dataSource=aldhanitest", kyber.calls.get(kyber.calls.size() - 1));
+        expect(true, kyber.body.contains("\"agentName\":\"SmokeAgent\""));
+        expect(true, kyber.body.contains("\"Subject\":\"Hello\""));
+
+        String unid = "0123456789ABCDEF0123456789ABCDEF";
+        expect(false, tools.call("run_agent_with_context", Map.of(
+                "name", "SmokeAgent",
+                "unid", unid)).error());
+        expect("POST /api/v1/run/agentWithContext?dataSource=aldhanitest",
+                kyber.calls.get(kyber.calls.size() - 1));
+        expect(true, kyber.body.contains("\"unids\":[\"" + unid + "\"]"));
+
+        int before = kyber.calls.size();
+        expect(true, tools.call("run_agent", Map.of("name", "SmokeAgent", "nsfPath", "secret.nsf")).error());
+        expect(true, tools.call("run_agent", Map.of("name", "SmokeAgent", "nsfPath", "../escape.nsf")).error());
+        expect(true, tools.call("run_agent_with_context", Map.of("name", "SmokeAgent")).error());
+        expect(true, tools.call("run_agent", Map.of("name", "SmokeAgent", "payload", "text")).error());
+        expect(before, kyber.calls.size());
+
+        DocumentKyber empty = new DocumentKyber();
+        empty.schemaReply = "[]";
+        DesignTools missing = new DesignTools(AldhaniConfig.parse("""
+                {
+                  "kyberBaseUrl": "https://domino.example",
+                  "kyberUser": "reader",
+                  "kyberPassword": "secret",
+                  "bearerToken": "token",
+                  "allowedNsf": ["aldhanitest.nsf"],
+                  "allowWrite": true,
+                  "allowAgentRun": true
+                }"""), empty);
+        DesignTools.ToolResult noSchema = missing.call("run_agent", Map.of("name", "SmokeAgent"));
+        expect(true, noSchema.error());
+        expect(true, noSchema.text().contains("enable_rest"));
+
+        McpProtocol protocol = new McpProtocol(tools);
+        McpProtocol.HttpReply listed = protocol.handle("""
+                {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
+        List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
+        Map<String, Object> run = null;
+        for (Object raw : definitions) {
+            Map<String, Object> tool = Json.object(raw);
+            if ("run_agent".equals(tool.get("name"))) {
+                run = tool;
+            }
+        }
+        expect(true, run != null);
+        expect(Boolean.FALSE, Json.object(run.get("annotations")).get("readOnlyHint"));
     }
 
     private static final class MissingAfterDeleteKyber implements KyberExchange {

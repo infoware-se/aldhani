@@ -135,6 +135,9 @@ public final class AldhaniSmoke {
                     "copy_design", "rename_design", "update_content", "recompile_lotusscript",
                     "inherit_design", "import_design", "import_design_element", "delete_design", "validate_design",
                     "enable_rest", "create_document", "update_document", "delete_document"));
+            if (toolNames.contains("run_agent")) {
+                expected.addAll(List.of("run_agent", "run_agent_with_context"));
+            }
             if (toolNames.contains("replace_acl")) {
                 expected.addAll(List.of(
                         "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role", "replace_acl"));
@@ -273,7 +276,8 @@ public final class AldhaniSmoke {
                     && !"create_acl_role".equals(name) && !"delete_acl_role".equals(name)
                     && !"replace_acl".equals(name)
                     && !"enable_rest".equals(name) && !"create_document".equals(name)
-                    && !"update_document".equals(name) && !"delete_document".equals(name);
+                    && !"update_document".equals(name) && !"delete_document".equals(name)
+                    && !"run_agent".equals(name) && !"run_agent_with_context".equals(name);
             expect(read, annotations.get("readOnlyHint"));
             expect("delete_design".equals(name) || "delete_database".equals(name)
                             || "import_design".equals(name) || "delete_acl_entry".equals(name)

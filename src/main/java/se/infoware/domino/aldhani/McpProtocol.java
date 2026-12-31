@@ -792,6 +792,33 @@ final class McpProtocol {
                             "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
                     List.of("unid"),
                     hints(false, true, true)));
+            if (tools.agentRunsEnabled()) {
+                definitions.add(tool(
+                        "run_agent",
+                        "Runs one NSF agent via DRAPI POST /run/agent. Requires allowAgentRun. "
+                                + "The NSF must be allowlisted and writable, and must already have a REST schema. "
+                                + "Design writes stay on Kyber.",
+                        Map.of(
+                                "name", prop("string", "Agent name."),
+                                "payload", prop("object", "Optional payload passed to the agent."),
+                                "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                                "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                        List.of("name"),
+                        hints(false, false, false)));
+                definitions.add(tool(
+                        "run_agent_with_context",
+                        "Runs one NSF agent with document context via DRAPI POST /run/agentWithContext. "
+                                + "Requires allowAgentRun. Pass unid or unids.",
+                        Map.of(
+                                "name", prop("string", "Agent name."),
+                                "unid", prop("string", "One document UNID, 32 hex digits."),
+                                "unids", prop("array", "Document UNIDs. Use instead of unid."),
+                                "returnMode", prop("string", "Schema mode returned by DRAPI. Default default."),
+                                "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                                "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                        List.of("name"),
+                        hints(false, false, false)));
+            }
         }
         if (tools.aclWritesEnabled()) {
             definitions.add(tool(
@@ -896,7 +923,7 @@ final class McpProtocol {
                     "update_content", "import_design", "import_design_element", "delete_design",
                     "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role",
                     "replace_acl", "enable_rest", "create_document", "update_document",
-                    "delete_document" ->
+                    "delete_document", "run_agent", "run_agent_with_context" ->
                     objectSchema();
             default -> null;
         };
@@ -1060,6 +1087,7 @@ final class McpProtocol {
                 + "debug_kyber shows the last Kyber path and HTTP status without tokens. "
                 + "A bulk ACL DXL replacement stays off until allowAclWrite is true. "
                 + "Database delete stays off until allowDatabaseDelete is true. "
+                + "Agent run stays off until allowAgentRun is true. "
                 + "list_acl_entries and list_acl_roles read structured ACL without DXL. "
                 + "list_scopes, get_schema, list_documents, get_document, and query_documents read DRAPI document access for an allowlisted NSF. "
                 + "Prompts review_design and explain_design say how to read one element. "
@@ -1079,6 +1107,11 @@ final class McpProtocol {
                 writes += " delete_database deletes one allowlisted KyberEnabled NSF when allowDatabaseDelete is true.";
             } else {
                 writes += " Database delete stays off until allowDatabaseDelete is true.";
+            }
+            if (tools.agentRunsEnabled()) {
+                writes += " run_agent and run_agent_with_context run an NSF agent when allowAgentRun is true.";
+            } else {
+                writes += " Agent run stays off until allowAgentRun is true.";
             }
             if (tools.aclWritesEnabled()) {
                 return writes + " set_acl_entry, delete_acl_entry, create_acl_role, delete_acl_role, and replace_acl "

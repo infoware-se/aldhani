@@ -16,6 +16,7 @@ final class DocumentTools {
             "list_scopes", "get_schema", "list_documents", "get_document", "query_documents");
     static final Set<String> WRITE_NAMES = Set.of(
             "enable_rest", "create_document", "update_document", "delete_document");
+    static final Set<String> AGENT_NAMES = Set.of("run_agent", "run_agent_with_context");
 
     private static final String JSON = "application/json; charset=utf-8";
 
@@ -38,6 +39,8 @@ final class DocumentTools {
             case "create_document" -> createDocument(arguments);
             case "update_document" -> updateDocument(arguments);
             case "delete_document" -> deleteDocument(arguments);
+            case "run_agent" -> runAgent(arguments);
+            case "run_agent_with_context" -> runAgentWithContext(arguments);
             default -> throw new IllegalArgumentException("Unknown tool " + name);
         };
     }
@@ -164,6 +167,46 @@ final class DocumentTools {
                 null);
     }
 
+    /**
+     * Runs one NSF agent through DRAPI. Design writes stay on Kyber. The NSF needs a REST
+     * schema, the same as document tools.
+     */
+    private String runAgent(Map<String, Object> arguments) {
+        String nsf = runnable(nsf(arguments));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("agentName", required(arguments, "name"));
+        Object payload = arguments.get("payload");
+        if (payload != null) {
+            if (!(payload instanceof Map<?, ?>)) {
+                throw new IllegalArgumentException("payload must be an object");
+            }
+            body.put("payload", Json.object(payload));
+        }
+        String scope = scopeForNsf(nsf, arguments);
+        return agentWriter().exchange(
+                "POST",
+                "/api/v1/run/agent?" + KyberClient.query("dataSource", scope),
+                Json.write(body),
+                JSON);
+    }
+
+    private String runAgentWithContext(Map<String, Object> arguments) {
+        String nsf = runnable(nsf(arguments));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("agentName", required(arguments, "name"));
+        body.put("unids", unids(arguments));
+        String returnMode = Json.string(arguments.get("returnMode"));
+        if (returnMode != null && !returnMode.isBlank()) {
+            body.put("returnMode", returnMode.trim());
+        }
+        String scope = scopeForNsf(nsf, arguments);
+        return agentWriter().exchange(
+                "POST",
+                "/api/v1/run/agentWithContext?" + KyberClient.query("dataSource", scope),
+                Json.write(body),
+                JSON);
+    }
+
     private String scopeFor(Map<String, Object> arguments) {
         return scopeForNsf(allowlisted(nsf(arguments)), arguments);
     }
@@ -281,11 +324,34 @@ final class DocumentTools {
     }
 
     private static String unid(Map<String, Object> arguments) {
-        String unid = required(arguments, "unid");
+        return unidValue(required(arguments, "unid"));
+    }
+
+    private static String unidValue(String unid) {
         if (!unid.matches("[0-9A-Fa-f]{32}")) {
             throw new IllegalArgumentException("unid must be 32 hex digits");
         }
         return unid;
+    }
+
+    private static List<String> unids(Map<String, Object> arguments) {
+        Object raw = arguments.get("unids");
+        List<String> ids = new ArrayList<>();
+        if (raw instanceof List<?> list) {
+            for (Object item : list) {
+                String value = Json.string(item);
+                if (value == null || value.isBlank()) {
+                    throw new IllegalArgumentException("unids must be 32 hex digits");
+                }
+                ids.add(unidValue(value.trim()));
+            }
+        } else if (present(arguments, "unid")) {
+            ids.add(unid(arguments));
+        }
+        if (ids.isEmpty()) {
+            throw new IllegalArgumentException("unid or unids is required");
+        }
+        return ids;
     }
 
     private static String mode(Map<String, Object> arguments) {
@@ -326,9 +392,24 @@ final class DocumentTools {
         return nsf;
     }
 
+    private String runnable(String path) {
+        if (!config.allowAgentRun) {
+            throw new IllegalArgumentException("Aldhani agent run is off");
+        }
+        return writable(path);
+    }
+
     private KyberExchange writer() {
         if (!config.allowWrite) {
             throw new IllegalArgumentException("Aldhani writes are off");
+        }
+        return exchange();
+    }
+
+    private KyberExchange agentWriter() {
+        writer();
+        if (!config.allowAgentRun) {
+            throw new IllegalArgumentException("Aldhani agent run is off");
         }
         return exchange();
     }
