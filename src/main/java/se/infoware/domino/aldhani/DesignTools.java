@@ -6,6 +6,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 final class DesignTools {
     static final int MAX_CHARS = 100_000;
@@ -59,6 +61,25 @@ final class DesignTools {
     private static final Set<String> CONTENT_TYPES = Set.of("image", "fileresource", "jar", "dbicon");
     private static final String XML = "text/xml; charset=utf-8";
     private static final String JSON = "application/json; charset=utf-8";
+    private static final Set<String> VOLATILE_DXL_ATTRS = Set.of(
+            "noteid", "unid", "replicaid", "sequence", "updatedby", "wassignedby",
+            "lastmodified", "lastaccessed", "created", "modified", "revision",
+            "designerversion", "fromtemplate", "templatemodifiedtime", "database",
+            "adminserver", "path", "formatnoteid", "codepath", "maintenanceversion",
+            "version", "sign", "summary");
+    private static final String[] VOLATILE_DXL_TAGS = {
+            "noteinfo", "revisions", "updatedby", "wassignedby", "revision", "creation",
+            "modified", "lastmodified", "lastaccessed", "logentry", "designchange",
+            "rundata", "agentmodified", "datamodified", "designmodified"};
+    private static final Pattern XML_DECL = Pattern.compile("<\\?xml\\b[^?]*\\?>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DOCTYPE = Pattern.compile("<!DOCTYPE[^>]*>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DXL_TAG = Pattern.compile("<[^>]+>");
+    private static final Pattern QUOTED_ATTR = Pattern.compile(
+            "\\s+([A-Za-z_:][\\w:.-]*)\\s*=\\s*(['\"])(.*?)\\2");
+    private static final Pattern VOLATILE_ITEM = Pattern.compile(
+            "(?is)<item\\s+name=(['\"])(?:\\$DesignerBuild|\\$\\$ScriptName|\\$UpdatedBy|"
+                    + "\\$Revisions|\\$DesignerVersion|\\$TemplateServerName|\\$ScriptLib_error|"
+                    + "\\$FileModDT|\\$EditFilePath)\\1[^>]*(?:/>|>.*?</item>)");
 
     static {
         alias("agents", "agent");
@@ -760,22 +781,20 @@ final class DesignTools {
             throw new IllegalArgumentException("toNsfPath must name a different allowlisted NSF");
         }
         reportProgress("Inventory " + leftNsf, 0, 2);
-        Map<String, Map<String, Object>> left = inventoryIndex(leftNsf);
+        InventorySnapshot left = inventorySnapshot(leftNsf);
         reportProgress("Inventory " + rightNsf, 1, 2);
-        Map<String, Map<String, Object>> right = inventoryIndex(rightNsf);
+        InventorySnapshot right = inventorySnapshot(rightNsf);
         List<Object> onlyLeft = new ArrayList<>();
         List<Object> onlyRight = new ArrayList<>();
         List<Object> changed = new ArrayList<>();
         List<Object> same = new ArrayList<>();
-        for (Map.Entry<String, Map<String, Object>> entry : left.entrySet()) {
-            Map<String, Object> other = right.get(entry.getKey());
+        for (Map.Entry<String, Map<String, Object>> entry : left.rows.entrySet()) {
+            Map<String, Object> other = right.rows.get(entry.getKey());
             if (other == null) {
                 onlyLeft.add(entry.getValue());
                 continue;
             }
-            String leftUnid = Json.string(entry.getValue().get("unid"));
-            String rightUnid = Json.string(other.get("unid"));
-            if (leftUnid != null && rightUnid != null && leftUnid.equalsIgnoreCase(rightUnid)) {
+            if (sameDesign(left.dxl.get(entry.getKey()), right.dxl.get(entry.getKey()))) {
                 same.add(entry.getValue());
             } else {
                 Map<String, Object> row = new LinkedHashMap<>();
@@ -788,8 +807,8 @@ final class DesignTools {
                 changed.add(row);
             }
         }
-        for (Map.Entry<String, Map<String, Object>> entry : right.entrySet()) {
-            if (!left.containsKey(entry.getKey())) {
+        for (Map.Entry<String, Map<String, Object>> entry : right.rows.entrySet()) {
+            if (!left.rows.containsKey(entry.getKey())) {
                 onlyRight.add(entry.getValue());
             }
         }
@@ -804,28 +823,161 @@ final class DesignTools {
         return Json.write(result);
     }
 
-    private Map<String, Map<String, Object>> inventoryIndex(String nsf) {
-        String body = inventoryDesign(Map.of("nsfPath", nsf));
+    /**
+     * Match inventory rows on type and name. UNID stays identity metadata. Design is the same
+     * when normalized DXL matches after identity, timestamps, and signer data are stripped.
+     */
+    private InventorySnapshot inventorySnapshot(String nsf) {
+        String body = kyber.get("/api/kyber-v1/export?" + KyberClient.query("nsfPath", nsf));
         Map<String, Object> document = Json.object(Json.parse(body));
         Object raw = document.get("elements");
-        Map<String, Map<String, Object>> index = new LinkedHashMap<>();
         if (!(raw instanceof List<?> elements)) {
-            return index;
+            throw new IllegalArgumentException("Kyber export has no elements");
         }
+        List<Object> inventory = new ArrayList<>();
+        Map<String, String> dxlByKey = new LinkedHashMap<>();
         for (Object item : elements) {
             if (!(item instanceof Map<?, ?>)) {
                 continue;
             }
             Map<String, Object> element = Json.object(item);
-            String type = Json.string(element.get("type"));
-            if (type == null || type.isBlank()) {
+            Map<String, Object> entry = inventoryRow(element);
+            if (entry.isEmpty()) {
                 continue;
             }
-            String name = Json.string(element.get("name"));
-            String key = AldhaniConfig.lower(type) + "\0" + (name == null ? "" : AldhaniConfig.lower(name));
-            index.put(key, element);
+            inventory.add(entry);
+            String dxl = Json.string(element.get("dxl"));
+            if (dxl != null && !dxl.isBlank()) {
+                dxlByKey.put(inventoryKey(entry), dxl);
+            }
         }
-        return index;
+        fillMissingUnids(nsf, inventory);
+        Map<String, Map<String, Object>> rows = new LinkedHashMap<>();
+        for (Object item : inventory) {
+            Map<String, Object> entry = Json.object(item);
+            String key = inventoryKey(entry);
+            if (key == null) {
+                continue;
+            }
+            rows.put(key, entry);
+            if (!dxlByKey.containsKey(key)) {
+                String dxl = readDesignDxl(nsf, entry);
+                if (dxl != null && !dxl.isBlank()) {
+                    dxlByKey.put(key, dxl);
+                }
+            }
+        }
+        return new InventorySnapshot(rows, dxlByKey);
+    }
+
+    private static Map<String, Object> inventoryRow(Map<String, Object> element) {
+        Map<String, Object> entry = new LinkedHashMap<>();
+        String type = Json.string(element.get("type"));
+        if (type != null && !type.isBlank()) {
+            entry.put("type", type);
+        }
+        String name = Json.string(element.get("name"));
+        if (name != null && !name.isBlank()) {
+            entry.put("name", name);
+        }
+        String noteId = Json.string(element.get("noteId"));
+        if (noteId == null) {
+            noteId = Json.string(element.get("noteid"));
+        }
+        if (noteId != null && !noteId.isBlank()) {
+            entry.put("noteId", noteId);
+        }
+        String unid = Json.string(element.get("unid"));
+        if (unid != null && !unid.isBlank()) {
+            entry.put("unid", unid);
+        }
+        return entry;
+    }
+
+    private static String inventoryKey(Map<String, Object> element) {
+        String type = Json.string(element.get("type"));
+        if (type == null || type.isBlank()) {
+            return null;
+        }
+        String name = Json.string(element.get("name"));
+        return AldhaniConfig.lower(type) + "\0" + (name == null ? "" : AldhaniConfig.lower(name));
+    }
+
+    private String readDesignDxl(String nsf, Map<String, Object> row) {
+        String type = Json.string(row.get("type"));
+        if (type == null || type.isBlank()) {
+            return null;
+        }
+        try {
+            Map<String, Object> arguments = new LinkedHashMap<>();
+            arguments.put("nsfPath", nsf);
+            arguments.put("type", type);
+            String name = Json.string(row.get("name"));
+            if (name != null && !name.isBlank()) {
+                arguments.put("name", name);
+            }
+            Map<String, Object> note = Json.object(Json.parse(getDesign(arguments)));
+            String dxl = Json.string(note.get("dxl"));
+            return dxl == null || dxl.isBlank() ? null : dxl;
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static boolean sameDesign(String leftDxl, String rightDxl) {
+        if (leftDxl == null || leftDxl.isBlank() || rightDxl == null || rightDxl.isBlank()) {
+            return leftDxl == null || leftDxl.isBlank()
+                    ? rightDxl == null || rightDxl.isBlank()
+                    : false;
+        }
+        return normalizeDesignDxl(leftDxl).equals(normalizeDesignDxl(rightDxl));
+    }
+
+    private static String normalizeDesignDxl(String dxl) {
+        String text = XML_DECL.matcher(dxl).replaceAll("");
+        text = DOCTYPE.matcher(text).replaceAll("");
+        text = peelVolatileAttrs(text);
+        for (String tag : VOLATILE_DXL_TAGS) {
+            text = Pattern.compile("(?is)<" + tag + "\\b[^>]*>.*?</" + tag + ">").matcher(text).replaceAll("");
+            text = Pattern.compile("(?is)<" + tag + "\\b[^>]*/\\s*>").matcher(text).replaceAll("");
+        }
+        text = VOLATILE_ITEM.matcher(text).replaceAll("");
+        text = text.replace("\r\n", "\n").replace('\r', '\n');
+        text = text.replaceAll(">\\s+<", "><");
+        return text.trim();
+    }
+
+    private static String peelVolatileAttrs(String dxl) {
+        Matcher tags = DXL_TAG.matcher(dxl);
+        StringBuilder out = new StringBuilder();
+        int last = 0;
+        while (tags.find()) {
+            out.append(dxl, last, tags.start());
+            out.append(peelTag(tags.group()));
+            last = tags.end();
+        }
+        out.append(dxl, last, dxl.length());
+        return out.toString();
+    }
+
+    private static String peelTag(String tag) {
+        Matcher attrs = QUOTED_ATTR.matcher(tag);
+        StringBuilder out = new StringBuilder();
+        int last = 0;
+        while (attrs.find()) {
+            String name = attrs.group(1);
+            if (VOLATILE_DXL_ATTRS.contains(AldhaniConfig.lower(name))) {
+                out.append(tag, last, attrs.start());
+                last = attrs.end();
+            }
+        }
+        out.append(tag, last, tag.length());
+        return out.toString();
+    }
+
+    private record InventorySnapshot(
+            Map<String, Map<String, Object>> rows,
+            Map<String, String> dxl) {
     }
 
     private String importDesignElement(Map<String, Object> arguments) {
