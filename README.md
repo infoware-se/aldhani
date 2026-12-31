@@ -1,6 +1,7 @@
 # Aldhani - Infoware MCP server for HCL Domino design
 
 [![CI](https://github.com/infoware-se/aldhani/actions/workflows/ci.yml/badge.svg)](https://github.com/infoware-se/aldhani/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/infoware-se/aldhani/badge)](https://scorecard.dev/viewer/?uri=github.com/infoware-se/aldhani)
 [![Release](https://img.shields.io/github/v/release/infoware-se/aldhani)](https://github.com/infoware-se/aldhani/releases/latest)
 [![License](https://img.shields.io/github/license/infoware-se/aldhani)](LICENSE)
 
@@ -10,11 +11,11 @@ Aldhani is an MCP server for HCL Domino design. It runs as an OSGi servlet on th
 
 Version 0.1.25. It is an Infoware Solutions Svenska AB product and is published under [Apache-2.0](LICENSE). The sandbox database is `aldhanitest.nsf`. Kyber only lists a database whose catalog category is `KyberEnabled`.
 
-Design API: [Kyber](https://github.com/infoware-se/kyber). Deploy: [Yavin](https://github.com/infoware-se/yavin). Releases: [jar attachments](https://github.com/infoware-se/aldhani/releases). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURITY.md).
+Design API: [Kyber](https://github.com/infoware-se/kyber). Deploy: [Yavin](https://github.com/infoware-se/yavin). Releases: [jar attachments](https://github.com/infoware-se/aldhani/releases). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Public product: [PUBLIC_STANDARDS.md](PUBLIC_STANDARDS.md). Security: [SECURITY.md](SECURITY.md).
 
 ## Language
 
-Comments, commit messages, and documentation are written in English.
+Comments, commit messages, and documentation are written in English. Public product rules are in [PUBLIC_STANDARDS.md](PUBLIC_STANDARDS.md).
 
 ## Purpose
 
@@ -131,6 +132,8 @@ DRAPI's data port can stay unpublished. Aldhani calls it from the same machine. 
 ```
 
 The build compiles the servlet, runs `AldhaniSelfTest` in process, and writes `target\infoware-aldhani-0.1.25.jar`. That jar is the OSGi plugin. `feature.xml` is packed inside it for `install.ps1`. The self-test does not call Domino or Kyber.
+
+CI also runs `.\tools\check-version-sync.ps1` and `.\tools\run-spotbugs.ps1`. Hosted CI sets `ALDHANI_SERVLET_JAR` with `.\tools\download-servlet-api.ps1`.
 
 `target\` is gitignored.
 

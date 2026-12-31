@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Accepted FindSecBugs reports. Add a Match only when a finding is a false
+  positive and the comment explains why the call is safe.
+-->
+<FindBugsFilter>
+  <!-- configFile is the local aldhani.json path. logSafe replaces CR and LF before the logger sees it. -->
+  <Match>
+    <Bug pattern="CRLF_INJECTION_LOGS"/>
+    <Class name="se.infoware.domino.aldhani.McpServlet"/>
+    <Method name="refresh"/>
+  </Match>
+</FindBugsFilter>
