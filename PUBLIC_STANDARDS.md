@@ -60,7 +60,7 @@ Comments, commit messages, and documentation are English.
 
 **Now**
 
-- CI `build` compiles the servlet, packs the plugin JAR, and runs `AldhaniSelfTest` in process. That suite does not call Domino or Kyber.
+- CI `build` compiles the servlet, packs the plugin JAR, and runs `AldhaniSelfTest` in process. That suite does not call Domino or Kyber. JSON parse errors stay `IllegalArgumentException`. Access JWTs must be unexpired and already valid (`nbf`).
 - CI `spotbugs` fails on the same security fail-list as Kyber. CodeQL advanced setup scans `java` and `actions`.
 - CI `fuzz` runs Jazzer against `Json` parse and write from `src/fuzz`. That job is not a merge gate.
 

@@ -21,7 +21,7 @@ Aldhani is an Infoware Solutions Svenska AB product, not an HCL product, and it 
 | **Documents** | DRAPI basis `/api/v1` and setup `/api/setup-v1` |
 | **NSF gate** | `allowedNsf` (optional `writeNsf`) |
 | **Source** | https://github.com/infoware-se/aldhani |
-| **Deploy** | [Yavin](https://github.com/infoware-se/yavin) |
+| **Deploy** | Yavin (Infoware private repository) |
 | **Contributing** | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | **Coding standards** | [CODING_STANDARDS.md](CODING_STANDARDS.md) |
 | **Public product** | [PUBLIC_STANDARDS.md](PUBLIC_STANDARDS.md) |
@@ -42,7 +42,7 @@ Aldhani translates MCP into Kyber calls and DRAPI document calls, and limits whi
 
 ## Boundary with Kyber and Yavin
 
-Aldhani is one of three Infoware Domino products. The detailed family map lives in [Yavin](https://github.com/infoware-se/yavin); this table is the short form for contributors here.
+Aldhani is one of three Infoware Domino products. Yavin holds the detailed family map in a private Infoware repository; this table is the short form for contributors here.
 
 | | Kyber | Aldhani | Yavin |
 |--|--|--|--|
@@ -60,7 +60,7 @@ Aldhani is one of three Infoware Domino products. The detailed family map lives 
 |--|--|
 | Design route, DXL round-trip, blank NSF chrome, JAR element defaults | **[Kyber](https://github.com/infoware-se/kyber)** |
 | MCP tool, allowlist / `writeNsf`, `allowWrite`, refuse policy, agent UX, repo sync | **Aldhani** (this repo — wrap Kyber after the route exists) |
-| Host inventory, version pins, promote lab→prod, restart restapi/http, post-deploy “what’s loaded?” smoke | **[Yavin](https://github.com/infoware-se/yavin)** |
+| Host inventory, version pins, promote lab→prod, restart restapi/http, post-deploy “what’s loaded?” smoke | **Yavin** |
 
 Aldhani must not grow a second DXL writer. New Domino design capability belongs in Kyber first; Aldhani wraps it and applies policy. Kyber backlog is design routes and round-trip — see [Kyber's Improvements](https://github.com/infoware-se/kyber#improvements). Installing which Aldhani/Kyber build a host runs is Yavin, not this repo. See also [Kyber's Boundary with Aldhani and Yavin](https://github.com/infoware-se/kyber#boundary-with-aldhani-and-yavin).
 
@@ -85,7 +85,7 @@ sequenceDiagram
 
 Two checks happen on every call.
 
-1. The servlet accepts `Authorization: Aldhani`, `X-Aldhani-Token`, or an access token Aldhani itself signed. The first two are compared with `bearerToken`.
+1. The servlet accepts `Authorization: Aldhani`, `X-Aldhani-Token`, the `aldhani_at` cookie, or an access token Aldhani itself signed. An opaque token is compared with `bearerToken`. A JWT is accepted when Aldhani signed it, it is unexpired, and it carries the `aldhani` scope.
 2. The servlet logs in to Kyber with `kyberUser` and `kyberPassword`, then sends Kyber's bearer on the design request.
 
 The allowlist is applied before Kyber is called, except `create_database` and `create_database_from_template`, which may name a new path-safe NSF when `allowWrite` is true. A path that contains `..`, starts with `/`, or contains `:` is rejected. When `allowedNsf` has one entry, `nsfPath` may be omitted and that entry is used. When several are listed, omit `nsfPath` only after the MCP session has already used one: the servlet remembers that NSF for later calls on the same `MCP-Session-Id`. A missing `nsfPath` with no session default returns an error that names every allowlisted path. `list_databases` asks Kyber for databases and then keeps only allowlist names. Names on the allowlist that Kyber did not return are listed under `missing`.
@@ -138,9 +138,9 @@ ACL writes stay off unless `allowAclWrite` is set. ACL delete stays refused, bec
 - Domino HTTP task with the Equinox servlet registry (`javax.servlet` 2.4 or 2.5, the `com.ibm.pvc.servlet` bundle)
 - Java 21
 - Kyber installed on DRAPI, reachable from the HTTP task
-- JDK 21 on the build machine. `build.ps1` uses `C:\Domino\jvm` when that JVM has `java`, and `javac` from `PATH` when the Domino JVM has no compiler
+- JDK 21 on the build machine. `build.ps1` uses `C:\Domino\jvm` when that JVM has `javac`, and the JDK on `PATH` when the Domino JVM has no compiler.
 
-DRAPI's data port can stay unpublished. Aldhani calls it from the same machine. The example configuration uses `https://dantooine.oninfoware.local:8880` and trusts that certificate (`insecureTls`).
+DRAPI's data port can stay unpublished. Aldhani calls it from the same machine. The example configuration uses `https://domino.example:8880` and trusts that certificate (`insecureTls`). Replace the host with the Domino server that runs DRAPI.
 
 ## Build
 
@@ -148,7 +148,7 @@ DRAPI's data port can stay unpublished. Aldhani calls it from the same machine. 
 .\build.ps1
 ```
 
-The build compiles the servlet, runs `AldhaniSelfTest` in process, and writes `target\infoware-aldhani-0.1.25.jar`. That jar is the OSGi plugin. `feature.xml` is packed inside it for `install.ps1`. The self-test does not call Domino or Kyber.
+The build compiles the servlet, runs `AldhaniSelfTest` in process, and writes `target\infoware-aldhani-0.1.25.jar`. That jar is the OSGi plugin. `feature.xml` is packed inside it for `install.ps1`. The self-test does not call Domino or Kyber. `build.ps1` and `smoke.ps1` use `ALDHANI_SERVLET_JAR` when it is set; otherwise they pick the newest Domino `com.ibm.pvc.servlet_*.jar`.
 
 CI also runs `.\tools\check-version-sync.ps1`, `.\tools\run-spotbugs.ps1`, and `.\tools\run-fuzz.ps1`. Hosted CI sets `ALDHANI_SERVLET_JAR` with `.\tools\download-servlet-api.ps1`.
 
@@ -202,7 +202,7 @@ Copy `aldhani.json.example` to `<Domino data>\aldhani.json`. `ALDHANI_CONFIG` ca
 
 ## Call the endpoint
 
-`POST /mcp` with `Content-Type: application/json` and an `Accept` of `application/json`, `text/event-stream`, or `*/*`. `GET` and `DELETE` return 405. A notification, a request with no `id`, returns 202 and an empty body. `initialize` returns `MCP-Session-Id`. Later requests may send it back. The design calls do not require it.
+`POST /mcp` with `Content-Type: application/json` and an `Accept` of `application/json`, `text/event-stream`, or `*/*`. A missing or other `Content-Type` returns 415. A body over 1 000 000 characters returns 413. `GET` and `DELETE` return 405. A notification, a request with no `id`, returns 202 and an empty body. `initialize` returns `MCP-Session-Id`. Later requests may send it back. The design calls do not require it.
 
 Accepted protocol versions are `2024-11-05`, `2025-03-26`, `2025-06-18`, and `2025-11-25`. Any other version is answered as `2025-11-25`. A later request with an `MCP-Protocol-Version` outside that list returns 400. A request whose `Origin` is present and is neither this host nor a loopback host returns 403.
 
@@ -259,7 +259,7 @@ Cursor, with the direct header, in `.cursor/mcp.json`:
   "mcpServers": {
     "Aldhani": {
       "type": "http",
-      "url": "https://dantooine.oninfoware.local/mcp",
+      "url": "https://domino.example/mcp",
       "placement": "client",
       "headers": {
         "Authorization": "Aldhani <token>"
@@ -437,8 +437,7 @@ Read tools are marked read-only. `delete_design`, `delete_database`, `import_des
 `smoke.ps1` calls a running servlet. It checks anonymous and wrong-token rejection, the `Aldhani` challenge, `GET` and `DELETE` 405, ping, an unknown method, instructions, the prompts and logging capabilities, `review_design`, type completion, an allowlisted resource, `outputSchema` on every tool, and the read-only and destructive hints. It reads the OAuth discovery document. It reads every collection and every database note in `aldhanitest.nsf`, including `SmokeForm`, `SmokeView`, the `SmokeAgent*` agents, and `SmokeXPage.xsp`. Each sampled element has a UNID on the list and on the get. `limit` on agents keeps the first row. `type=defaults` is refused. The export is either full DXL or a JSON object with `truncated` and `chars` and no DXL. `kybertest.nsf` is refused. When the write tools are listed, the run creates `AldhaniSmokeProbe`, asserts get-after-put, validates a known-good form DXL, refuses an ACL replace while `allowAclWrite` is off, validates a broken form without writing, checks `debug_kyber`, and deletes the probe. When they are not listed, calling them is an error.
 
 ```powershell
-.\smoke.ps1
-.\smoke.ps1 -Url https://dantooine.oninfoware.local/mcp -Config C:\Domino\Data\aldhani.json
+.\smoke.ps1 -Url https://domino.example/mcp -Config C:\Domino\Data\aldhani.json
 ```
 
 The script reads `bearerToken` from the config file and does not print it. It is not part of `build.ps1`.
@@ -452,9 +451,15 @@ The script reads `bearerToken` from the config file and does not print it. It is
 | `src/main/resources/feature.xml` | Feature installed into the applications site |
 | `src/test/java/.../AldhaniSelfTest.java` | In-process checks run by `build.ps1` |
 | `src/test/java/.../AldhaniSmoke.java` | Live checks run by `smoke.ps1` |
+| `src/fuzz/` | Jazzer target and JSON corpus |
 | `build.ps1` | Compile, self-test, and jar |
 | `install.ps1` | Place the jar, feature, and `platform.xml` entry |
+| `smoke.ps1` | Live servlet checks against a running host |
+| `tools/` | Version sync, servlet jar, SpotBugs, fuzz, and release artifacts |
+| `.github/` | CI, CodeQL, fuzz, Scorecard, and release workflows |
 | `aldhani.json.example` | Configuration template |
+| `CODING_STANDARDS.md` | Coding rules |
+| `PUBLIC_STANDARDS.md` | Public product rules |
 | `LICENSE` | Apache License, Version 2.0 |
 
 ## License

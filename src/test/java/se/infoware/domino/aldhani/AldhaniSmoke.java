@@ -38,7 +38,7 @@ public final class AldhaniSmoke {
             "xpage", List.of("SmokeXPage.xsp"));
 
     public static void main(String[] args) throws Exception {
-        String url = args.length > 0 ? args[0] : "https://dantooine.oninfoware.local/mcp";
+        String url = args.length > 0 ? args[0] : "https://domino.example/mcp";
         Path configFile = Path.of(args.length > 1 ? args[1] : "C:\\Domino\\Data\\aldhani.json");
         AldhaniConfig config = AldhaniConfig.load(configFile);
         HttpClient http = client(config.insecureTls);

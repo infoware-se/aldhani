@@ -7,3 +7,10 @@ aldhani-oauth.pem
 .env
 *.class
 .cursor/mcp.json
+.idea/
+.vscode/
+*.iml
+hs_err_pid*
+*.log
+Thumbs.db
+.DS_Store

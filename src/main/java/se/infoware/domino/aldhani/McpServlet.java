@@ -59,6 +59,10 @@ public class McpServlet extends HttpServlet {
             writeJson(response, "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Unsupported protocol version\"}}");
             return;
         }
+        if (!HttpGuard.jsonContentType(request.getContentType())) {
+            response.sendError(HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE);
+            return;
+        }
         McpProtocol current = refresh(false);
         if (current == null) {
             response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
@@ -78,7 +82,14 @@ public class McpServlet extends HttpServlet {
             return;
         }
         request.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        String body = readBody(request);
+        String body;
+        try {
+            body = readBody(request);
+        } catch (BodyTooLarge ex) {
+            response.setStatus(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
+            writeJson(response, "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"MCP body is too large\"}}");
+            return;
+        }
         boolean stream = acceptsEventStream(request);
         AtomicBoolean opened = new AtomicBoolean();
         Writer[] writer = new Writer[1];
@@ -253,7 +264,7 @@ public class McpServlet extends HttpServlet {
             int count;
             while ((count = reader.read(buffer)) >= 0) {
                 if (body.length() + count > MAX_BODY) {
-                    throw new IOException("MCP body is larger than " + MAX_BODY + " characters");
+                    throw new BodyTooLarge("MCP body is larger than " + MAX_BODY + " characters");
                 }
                 body.append(buffer, 0, count);
             }

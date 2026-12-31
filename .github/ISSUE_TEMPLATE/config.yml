@@ -6,6 +6,6 @@ contact_links:
   - name: Kyber (design API)
     url: https://github.com/infoware-se/kyber/issues
     about: Design-route and DXL issues belong in the Kyber repository.
-  - name: Yavin (deploy / ops)
+  - name: Yavin (deploy / ops, private)
     url: https://github.com/infoware-se/yavin/issues
-    about: Host pins, install, restart, and post-deploy smoke belong in the Yavin repository.
+    about: Host pins, install, restart, and post-deploy smoke belong in the private Yavin repository. Infoware contributors with access file those issues there.

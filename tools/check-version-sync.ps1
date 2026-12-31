@@ -60,7 +60,12 @@ foreach ($needle in $needles) {
   }
 }
 
-foreach ($name in @("LICENSE", "SECURITY.md", "PUBLIC_STANDARDS.md", "CODING_STANDARDS.md")) {
+$bugTemplate = Join-Path $RepoRoot ".github\ISSUE_TEMPLATE\bug_report.yml"
+if (-not (Select-String -Path $bugTemplate -SimpleMatch -Pattern "placeholder: `"$version`"")) {
+  throw "bug_report.yml placeholder is not $version"
+}
+
+foreach ($name in @("LICENSE", "SECURITY.md", "PUBLIC_STANDARDS.md", "CODING_STANDARDS.md", "CONTRIBUTING.md")) {
   $path = Join-Path $RepoRoot $name
   if (-not (Test-Path $path)) {
     throw "Missing $name"
