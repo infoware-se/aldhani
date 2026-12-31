@@ -131,7 +131,7 @@ public final class AldhaniSmoke {
                     "set_db_title", "set_kyber_enabled",
                     "create_design", "update_design", "patch_design",
                     "copy_design", "rename_design", "update_content", "recompile_lotusscript",
-                    "inherit_design", "import_design_element", "delete_design", "validate_design"));
+                    "inherit_design", "import_design", "import_design_element", "delete_design", "validate_design"));
         }
         expect(expected, toolNames);
         for (Object item : toolDefs) {
@@ -257,13 +257,14 @@ public final class AldhaniSmoke {
                     && !"patch_design".equals(name) && !"copy_design".equals(name)
                     && !"rename_design".equals(name) && !"update_content".equals(name)
                     && !"recompile_lotusscript".equals(name) && !"inherit_design".equals(name)
-                    && !"import_design_element".equals(name)
+                    && !"import_design".equals(name) && !"import_design_element".equals(name)
                     && !"delete_design".equals(name) && !"sync_repo".equals(name)
                     && !"create_database".equals(name) && !"create_database_from_template".equals(name)
                     && !"delete_database".equals(name)
                     && !"set_db_title".equals(name) && !"set_kyber_enabled".equals(name);
             expect(read, annotations.get("readOnlyHint"));
-            expect("delete_design".equals(name) || "delete_database".equals(name),
+            expect("delete_design".equals(name) || "delete_database".equals(name)
+                            || "import_design".equals(name),
                     annotations.get("destructiveHint"));
         }
         if (!writes) {

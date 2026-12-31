@@ -20,7 +20,7 @@ Comments, commit messages, and documentation are written in English.
 
 An agent needs to work with Domino design through the products Infoware already runs. The agent speaks MCP. Domino is where that endpoint lives, because Domino is the product being worked on and the servlet installs on another Domino server the same way Kyber's jar does. Kyber on DRAPI is the design API, and it stays the only component that creates or updates a design element.
 
-Aldhani translates MCP into Kyber calls and limits which NSF files the agent may ask about. DRAPI can stay on the server. The agent reaches `/mcp` on the HTTP task. `kyberUser` is the identity Kyber sees, for reads and for writes. A full design import and an ACL replacement are not tools. Database delete stays off unless `allowDatabaseDelete` is true.
+Aldhani translates MCP into Kyber calls and limits which NSF files the agent may ask about. DRAPI can stay on the server. The agent reaches `/mcp` on the HTTP task. `kyberUser` is the identity Kyber sees, for reads and for writes. An ACL replacement is not a tool. Database delete stays off unless `allowDatabaseDelete` is true.
 
 ## Boundary with Kyber and Yavin
 
@@ -46,7 +46,7 @@ Aldhani is one of three Infoware Domino products. The detailed family map lives 
 
 Aldhani must not grow a second DXL writer. New Domino design capability belongs in Kyber first; Aldhani wraps it and applies policy. Kyber backlog is design routes and round-trip — see [Kyber's Improvements](https://github.com/infoware-se/kyber#improvements). Installing which Aldhani/Kyber build a host runs is Yavin, not this repo. See also [Kyber's Boundary with Aldhani and Yavin](https://github.com/infoware-se/kyber#boundary-with-aldhani-and-yavin).
 
-Refused on purpose in Aldhani (still available in Kyber for other clients): database delete, full design import or replace, ACL replace or delete. Outside the design family: application documents, DQL, running agents as general automation, server console, compact, quota, user administration, and Yavin host deploy.
+Refused on purpose in Aldhani (still available in Kyber for other clients): ACL replace or delete. Database delete stays off unless `allowDatabaseDelete` is true. Outside the design family: application documents, DQL, running agents as general automation, server console, compact, quota, user administration, and Yavin host deploy.
 
 ## How a call moves
 
@@ -73,7 +73,7 @@ The allowlist is applied before Kyber is called, except `create_database` and `c
 
 ## What this version leaves to Kyber
 
-With `allowWrite` false, Aldhani only reads (including `search_design`, `get_design` by `unid`/`noteId`, `list_templates`, `preview_starter`, `get_content`, `list_fields`, `list_columns`, `get_design_summary`, `diff_design`, `list_agents_schedule`, `compare_inventories`, `list_acl_entries`, and `list_acl_roles`). With `allowWrite` true, database tools (`create_database`, `create_database_from_template`, `delete_database` when `allowDatabaseDelete` is true, `set_db_title`, `set_kyber_enabled`) and design tools (`create_design` with optional `template`, `update_design`, `import_design_element`, `patch_design`, `copy_design`, `rename_design`, `update_content`, `recompile_lotusscript`, `inherit_design`, `delete_design`, `validate_design`) call the matching Kyber route. Write tools accept `dxlParts` (ordered fragments) instead of one `dxl` string when a host truncates large bodies. Residual notes use type `designnote`. `validate_design` writes nothing. A full design import and bulk ACL DXL replace stay in Kyber and are not tools. ACL entry/role CRUD (`set_acl_entry`, `delete_acl_entry`, `create_acl_role`, `delete_acl_role`) requires `allowAclWrite` in addition to `allowWrite`. `delete_database` requires `allowDatabaseDelete` in addition to `allowWrite`.
+With `allowWrite` false, Aldhani only reads (including `search_design`, `get_design` by `unid`/`noteId`, `list_templates`, `preview_starter`, `get_content`, `list_fields`, `list_columns`, `get_design_summary`, `diff_design`, `list_agents_schedule`, `compare_inventories`, `list_acl_entries`, and `list_acl_roles`). With `allowWrite` true, database tools (`create_database`, `create_database_from_template`, `delete_database` when `allowDatabaseDelete` is true, `set_db_title`, `set_kyber_enabled`) and design tools (`create_design` with optional `template`, `update_design`, `import_design`, `import_design_element`, `patch_design`, `copy_design`, `rename_design`, `update_content`, `recompile_lotusscript`, `inherit_design`, `delete_design`, `validate_design`) call the matching Kyber route. Write tools accept `dxlParts` (ordered fragments) instead of one `dxl` string when a host truncates large bodies. Residual notes use type `designnote`. `validate_design` writes nothing. Bulk ACL DXL replace stays in Kyber and is not a tool. ACL entry/role CRUD (`set_acl_entry`, `delete_acl_entry`, `create_acl_role`, `delete_acl_role`) requires `allowAclWrite` in addition to `allowWrite`. `delete_database` requires `allowDatabaseDelete` in addition to `allowWrite`.
 
 A tool result is text. A body over 100 000 characters is returned as JSON with `truncated` and `chars`, plus `name` and `unid` when the payload has them. The DXL is left out, so the result is never cut in the middle of a string. `get_design` and `export_design` take `part`, a zero-based page of 40 000 characters of the raw body. `list_design` and `search_design` take an optional `limit`. Prefer `search_design` or `inventory_design`, then `get_design` for one element.
 
@@ -110,7 +110,7 @@ Shipped against Kyber 0.26+. Helpers for search/lookup/copy/rename/patch, templa
 
 ### Keep out
 
-Full design import or replace, and bulk ACL DXL replace stay unavailable on purpose. ACL entry/role writes stay off unless `allowAclWrite` is set. Database delete stays off unless `allowDatabaseDelete` is set. Application documents, DQL, running agents, server console, compact, quota, and user administration stay outside this design MCP; another product can cover those.
+Bulk ACL DXL replace stays unavailable on purpose. ACL entry/role writes stay off unless `allowAclWrite` is set. Database delete stays off unless `allowDatabaseDelete` is set. Application documents, DQL, running agents, server console, compact, quota, and user administration stay outside this design MCP; another product can cover those.
 
 ## Requirements
 
@@ -369,7 +369,7 @@ Reads `GET /export` and writes every element under `repoRoot`, replacing that NS
 
 Returns `kyberBaseUrl` and the last Kyber HTTP `method`, `path` (query stripped), `status`, and `ok`. Never includes tokens, passwords, or bodies.
 
-### create_database, create_database_from_template, delete_database, set_db_title, set_kyber_enabled, create_design, update_design, import_design_element, patch_design, copy_design, rename_design, update_content, recompile_lotusscript, inherit_design, delete_design, validate_design
+### create_database, create_database_from_template, delete_database, set_db_title, set_kyber_enabled, create_design, update_design, import_design, import_design_element, patch_design, copy_design, rename_design, update_content, recompile_lotusscript, inherit_design, delete_design, validate_design
 
 Listed only when `allowWrite` is true, except `delete_database`, which also needs `allowDatabaseDelete`. They call Kyber as `kyberUser`.
 
@@ -380,7 +380,8 @@ Listed only when `allowWrite` is true, except `delete_database`, which also need
 - `set_kyber_enabled` puts `enabled` via `PUT /database/category`.
 - `create_design` posts to the collection (including `designnotes`). `name` is required. Omit `dxl` to copy Kyber's starter. `template` selects a named starter from `list_templates` (not with `dxl`). Agents, script libraries, and Java sources take `kind`. `about`, `using`, `databasescript`, and `xspproperties` can be created. `acl`, `applicationproperties`, and `dbicon` cannot.
 - `update_design` puts DXL onto an existing element or database note. `acl` cannot be replaced. `applicationproperties` and `dbicon` can. Pass `dxlParts` (ordered fragments) instead of `dxl` when the host truncates a large string.
-- `import_design_element` puts one note via `PUT /upsert` (create-or-replace, preserves UNID). Not a full NSF import and does not `compileAll`. `acl` cannot be replaced. Also accepts `dxlParts`.
+- `import_design` puts a full export document via `PUT /import`. The NSF must already be allowlisted. A missing allowlisted NSF may be created. Optional `compile`, `dbTitle`, and `encryption` are passed to Kyber. Pass `elements`, or `dxl` / `dxlParts` holding the export document. A payload that includes `type` `acl` replaces the ACL. `validate_design` stays the dry run.
+- `import_design_element` puts one note via `PUT /upsert` (create-or-replace, preserves UNID). Use `import_design` for a full NSF import. `acl` cannot be replaced. Also accepts `dxlParts`.
 - `patch_design` patches `comment` and/or `alias` via `PATCH /patch` without replacing the DXL.
 - `copy_design` posts to `POST /copy`. `toNsfPath` may be another allowlisted NSF.
 - `rename_design` posts to `POST /rename`.
@@ -390,7 +391,7 @@ Listed only when `allowWrite` is true, except `delete_database`, which also need
 - `delete_design` deletes a named element, or `about`, `using`, `databasescript`, or `xspproperties`. `acl`, `applicationproperties`, and `dbicon` cannot be deleted.
 - `validate_design` posts `{elements:[{type, name, dxl, delete}]}` to `POST /validate` and writes nothing. `dxl` is required unless `delete` is true.
 
-Read tools are marked read-only. `delete_design` and `delete_database` are marked destructive.
+Read tools are marked read-only. `delete_design`, `delete_database`, and `import_design` are marked destructive.
 
 `notifications/cancelled` with the JSON-RPC `requestId` stops a design call that has not finished. The stopped call returns no result. A cancellation that arrives after the result is ignored.
 

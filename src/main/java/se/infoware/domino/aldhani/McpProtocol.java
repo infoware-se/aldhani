@@ -650,9 +650,31 @@ final class McpProtocol {
                     List.of(),
                     hints(false, false, false)));
             definitions.add(tool(
+                    "import_design",
+                    "Imports a full design document via Kyber PUT /import. "
+                            + "The NSF must already be allowlisted. A missing allowlisted NSF may be created. "
+                            + "Pass elements from export_design, or dxl / dxlParts holding that export document. "
+                            + "Optional compile (default true), dbTitle (used when Kyber creates the NSF), "
+                            + "and encryption (none, simple, medium, strong, aes128, aes256). "
+                            + "A payload that includes type acl replaces the ACL. "
+                            + "validate_design remains the dry run.",
+                    Map.of(
+                            "elements", prop("array",
+                                    "Export elements. Each object has type, and name, dxl or dxlParts, or delete. "
+                                            + "dxl/dxlParts required unless delete is true."),
+                            "dxl", prop("string", "Export document JSON with elements. Not with dxlParts or elements."),
+                            "dxlParts", prop("array",
+                                    "Ordered fragments of the export document JSON when one string would be too large."),
+                            "compile", prop("boolean", "When false, skip LotusScript compileAll for this request."),
+                            "dbTitle", prop("string", "Database title when Kyber creates a missing NSF."),
+                            "encryption", prop("string", "none, simple, medium, strong, aes128, or aes256. Used when Kyber creates a missing NSF."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of(),
+                    hints(false, true, true)));
+            definitions.add(tool(
                     "import_design_element",
                     "Creates or replaces one design note from DXL via Kyber PUT /upsert. "
-                            + "Preserves note UNID on replace. Not a full NSF import and does not compileAll. "
+                            + "Preserves note UNID on replace. Use import_design for a full NSF import. "
                             + "acl cannot be replaced. Prefer create_design or update_design when the note "
                             + "existence is already known. Use dxlParts for oversized DXL strings.",
                     Map.of(
@@ -773,7 +795,7 @@ final class McpProtocol {
             case "list_templates", "create_database", "create_database_from_template", "delete_database",
                     "set_db_title", "set_kyber_enabled", "recompile_lotusscript", "inherit_design",
                     "create_design", "update_design", "patch_design", "copy_design", "rename_design",
-                    "update_content", "import_design_element", "delete_design",
+                    "update_content", "import_design", "import_design_element", "delete_design",
                     "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role" ->
                     objectSchema();
             default -> null;
@@ -936,7 +958,7 @@ final class McpProtocol {
                 + "repo_status reports synced trees under repoRoot. "
                 + "When repoRoot is set, a design write or delete refreshes that NSF in the repository, and sync_repo refreshes every NSF in repoNsf. "
                 + "debug_kyber shows the last Kyber path and HTTP status without tokens. "
-                + "A full design import and a bulk ACL DXL replacement are not tools. "
+                + "A bulk ACL DXL replacement is not a tool. "
                 + "Database delete stays off until allowDatabaseDelete is true. "
                 + "list_acl_entries and list_acl_roles read structured ACL without DXL. "
                 + "Prompts review_design and explain_design say how to read one element. "
@@ -945,9 +967,10 @@ final class McpProtocol {
         if (tools.writesEnabled()) {
             String writes = text + "create_database and create_database_from_template create a missing NSF, including a new path-safe name when allowWrite is true. "
                     + "set_db_title and set_kyber_enabled change database metadata. "
-                    + "create_design (optional template), update_design, import_design_element (upsert), patch_design, "
+                    + "create_design (optional template), update_design, import_design, import_design_element (upsert), patch_design, "
                     + "copy_design, rename_design, update_content, recompile_lotusscript, inherit_design, "
                     + "and delete_design change design. "
+                    + "import_design writes a full export document to an allowlisted NSF. "
                     + "Residual notes use type designnote. "
                     + "validate_design writes nothing. Bulk ACL DXL replace remains unavailable.";
             if (tools.databaseDeletesEnabled()) {
@@ -1297,8 +1320,8 @@ final class McpProtocol {
                         + (purpose == null || purpose.isBlank() ? "." : ". Purpose: " + purpose + ".")
                         + " Call validate_design before create_design. "
                         + (tools.databaseDeletesEnabled()
-                                ? " Do not import a full design or replace the ACL."
-                                : " Do not delete a database, import a full design, or replace the ACL.");
+                                ? " Do not replace the ACL."
+                                : " Do not delete a database or replace the ACL.");
             }
             default -> throw new IllegalArgumentException("Unknown prompt " + name);
         };

@@ -50,7 +50,7 @@ final class DesignTools {
             "create_database", "create_database_from_template", "set_db_title", "set_kyber_enabled",
             "create_design", "update_design", "patch_design",
             "copy_design", "rename_design", "update_content", "recompile_lotusscript",
-            "inherit_design", "import_design_element", "delete_design", "validate_design");
+            "inherit_design", "import_design", "import_design_element", "delete_design", "validate_design");
     /** Listed only when {@code allowWrite} and {@code allowAclWrite} are both true. */
     private static final Set<String> ACL_WRITE_NAMES = Set.of(
             "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role");
@@ -183,6 +183,7 @@ final class DesignTools {
                 case "update_content" -> updateContent(arguments);
                 case "recompile_lotusscript" -> recompileLotusScript(arguments);
                 case "inherit_design" -> inheritDesign(arguments);
+                case "import_design" -> importDesign(arguments);
                 case "import_design_element" -> importDesignElement(arguments);
                 case "delete_design" -> deleteDesign(arguments);
                 case "validate_design" -> validateDesign(arguments);
@@ -982,6 +983,95 @@ final class DesignTools {
     private record InventorySnapshot(
             Map<String, Map<String, Object>> rows,
             Map<String, String> dxl) {
+    }
+
+    /**
+     * Full design import. The NSF must already be allowlisted. A missing allowlisted file may be
+     * created by Kyber. A name that is not allowlisted is refused.
+     */
+    private String importDesign(Map<String, Object> arguments) {
+        KyberExchange writer = writer();
+        String nsf = writableNsf(arguments);
+        List<Object> elements = importElements(arguments);
+        String query = KyberClient.query("nsfPath", nsf);
+        String title = Json.string(arguments.get("dbTitle"));
+        if (title != null && !title.isBlank()) {
+            query += "&" + KyberClient.query("dbTitle", title.trim());
+        }
+        if (arguments.containsKey("compile")) {
+            query += "&" + KyberClient.query("compile", compileFlag(arguments.get("compile")));
+        }
+        if (present(arguments, "encryption")) {
+            query += "&" + KyberClient.query("encryption", Json.string(arguments.get("encryption")));
+        }
+        return finish(nsf, writer.exchange(
+                "PUT",
+                "/api/kyber-v1/import?" + query,
+                Json.write(Map.of("elements", elements)),
+                JSON));
+    }
+
+    private static String compileFlag(Object raw) {
+        if (raw instanceof Boolean flag) {
+            return flag ? "true" : "false";
+        }
+        String text = Json.string(raw);
+        if (text == null || text.isBlank()) {
+            throw new IllegalArgumentException("compile must be true or false");
+        }
+        String normalized = text.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("true".equals(normalized) || "false".equals(normalized)) {
+            return normalized;
+        }
+        throw new IllegalArgumentException("compile must be true or false");
+    }
+
+    private static List<Object> importElements(Map<String, Object> arguments) {
+        Object raw = arguments.get("elements");
+        if (raw == null) {
+            String document = dxl(arguments, false);
+            if (document != null && !document.isBlank()) {
+                Object parsed = Json.parse(document);
+                if (!(parsed instanceof Map<?, ?>)) {
+                    throw new IllegalArgumentException("dxl must be an export document with elements");
+                }
+                raw = Json.object(parsed).get("elements");
+            }
+        } else if (present(arguments, "dxl") || arguments.get("dxlParts") instanceof List<?>) {
+            throw new IllegalArgumentException("pass elements or dxl, not both");
+        }
+        if (!(raw instanceof List<?> source) || source.isEmpty()) {
+            throw new IllegalArgumentException("elements is required");
+        }
+        List<Object> normalized = new ArrayList<>();
+        for (Object item : source) {
+            if (!(item instanceof Map<?, ?>)) {
+                throw new IllegalArgumentException("each element must be an object");
+            }
+            Map<String, Object> element = Json.object(item);
+            String type = Json.string(element.get("type"));
+            if (type == null || type.isBlank()) {
+                throw new IllegalArgumentException("each element needs a type");
+            }
+            boolean deleting = Boolean.TRUE.equals(element.get("delete"));
+            Map<String, Object> copy = new LinkedHashMap<>();
+            copy.put("type", kyberType(type));
+            if (element.containsKey("name")) {
+                copy.put("name", element.get("name"));
+            }
+            String piece = dxl(element, !deleting);
+            if (piece != null) {
+                copy.put("dxl", piece);
+            }
+            if (element.containsKey("delete")) {
+                copy.put("delete", element.get("delete"));
+            }
+            if (element.containsKey("clone")) {
+                copy.put("clone", element.get("clone"));
+            }
+            normalized.add(copy);
+        }
+        return normalized;
     }
 
     private String importDesignElement(Map<String, Object> arguments) {
