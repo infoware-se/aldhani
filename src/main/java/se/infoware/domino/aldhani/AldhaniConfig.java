@@ -16,6 +16,8 @@ final class AldhaniConfig {
     final String kyberPassword;
     final String bearerToken;
     final List<String> allowedNsf;
+    /** Live write grant. Null means every allowlisted NSF may be written when writes are on. */
+    private List<String> writeGrant;
     final boolean insecureTls;
     final boolean allowWrite;
     /**
@@ -48,11 +50,12 @@ final class AldhaniConfig {
         this.kyberUser = kyberUser;
         this.kyberPassword = kyberPassword;
         this.bearerToken = bearerToken;
-        this.allowedNsf = List.copyOf(allowedNsf);
+        this.allowedNsf = new ArrayList<>(allowedNsf);
         this.insecureTls = insecureTls;
         this.allowWrite = allowWrite;
         this.allowAclWrite = allowAclWrite;
-        this.writeNsf = writeNsf == null ? null : List.copyOf(writeNsf);
+        this.writeGrant = writeNsf == null ? null : new ArrayList<>(writeNsf);
+        this.writeNsf = this.writeGrant == null ? null : List.copyOf(this.writeGrant);
         this.publicBaseUrl = publicBaseUrl;
         this.oauthSubject = oauthSubject;
         this.repoRoot = repoRoot;
@@ -69,7 +72,9 @@ final class AldhaniConfig {
 
     static AldhaniConfig load(Path file) throws IOException {
         String text = Files.readString(file, StandardCharsets.UTF_8);
-        return parse(text);
+        AldhaniConfig config = parse(text);
+        ActiveConfig.shared().applyCreated(config);
+        return config;
     }
 
     static AldhaniConfig parse(String text) {
@@ -159,15 +164,29 @@ final class AldhaniConfig {
         if (!allows(normalized)) {
             return false;
         }
-        if (writeNsf == null) {
+        if (writeGrant == null) {
             return true;
         }
-        for (String granted : writeNsf) {
+        for (String granted : writeGrant) {
             if (granted.equalsIgnoreCase(normalized)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * After a successful create, later calls may use this NSF without editing {@code aldhani.json}.
+     * The path must already be normalized and path-safe.
+     */
+    synchronized void grantCreated(String path) {
+        String normalized = normalizeNsf(path);
+        if (!allows(normalized)) {
+            allowedNsf.add(normalized);
+        }
+        if (writeGrant != null && writeGrant.stream().noneMatch(granted -> granted.equalsIgnoreCase(normalized))) {
+            writeGrant.add(normalized);
+        }
     }
 
     /** True when ACL entry/role tools may mutate this NSF ({@link #allowAclWrite} + {@link #writes}). */
@@ -210,9 +229,11 @@ final class AldhaniConfig {
 
     boolean allows(String path) {
         String normalized = normalizeNsf(path);
-        for (String allowed : allowedNsf) {
-            if (allowed.equalsIgnoreCase(normalized)) {
-                return true;
+        synchronized (this) {
+            for (String allowed : allowedNsf) {
+                if (allowed.equalsIgnoreCase(normalized)) {
+                    return true;
+                }
             }
         }
         return false;

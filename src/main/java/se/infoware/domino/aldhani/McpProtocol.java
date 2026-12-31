@@ -503,23 +503,25 @@ final class McpProtocol {
         if (tools.writesEnabled()) {
             definitions.add(tool(
                     "create_database",
-                    "Creates one missing NSF that is already on allowedNsf. "
+                    "Creates one NSF. When allowWrite is true, nsfPath may be a new path-safe name that is not yet on allowedNsf. "
                             + "Kyber sets the category KyberEnabled and gives the caller Manager. "
                             + "dbTitle sets the database title. An existing file is left unchanged. "
+                            + "After a successful create, later calls may use that nsfPath. "
                             + "Database delete is not a tool.",
                     Map.of(
-                            "nsfPath", prop("string", "NSF path. Must be allowlisted. Defaults to the only allowed database."),
+                            "nsfPath", prop("string", "NSF path. A new path-safe name is allowed when allowWrite is true. Defaults to the only allowed database."),
                             "dbTitle", prop("string", "Database title. Omit to use Kyber's default for that path.")),
                     List.of(),
                     hints(false, false, false)));
             definitions.add(tool(
                     "create_database_from_template",
-                    "Creates one missing allowlisted NSF from a Domino NTF/NSF template. "
+                    "Creates one NSF from a Domino NTF/NSF template. "
+                            + "When allowWrite is true, the target nsfPath may be a new path-safe name. "
                             + "Kyber sets KyberEnabled and gives the caller Manager. "
                             + "templateNsfPath is path-safe but need not be allowlisted. "
                             + "An existing target responds as a conflict. Database delete is not a tool.",
                     Map.of(
-                            "nsfPath", prop("string", "Target NSF path. Must be allowlisted."),
+                            "nsfPath", prop("string", "Target NSF path. A new path-safe name is allowed when allowWrite is true."),
                             "templateNsfPath", prop("string", "Source template NSF/NTF path."),
                             "dbTitle", prop("string", "Database title after create."),
                             "encryption", prop("string", "none, simple, medium, strong, aes128, or aes256.")),
@@ -927,7 +929,7 @@ final class McpProtocol {
                 + "Send the caller token as Authorization: Aldhani or X-Aldhani-Token "
                 + "(OAuth access tokens use the same headers; Domino may swallow Authorization: Bearer). ";
         if (tools.writesEnabled()) {
-            String writes = text + "create_database and create_database_from_template create a missing allowlisted NSF. "
+            String writes = text + "create_database and create_database_from_template create a missing NSF, including a new path-safe name when allowWrite is true. "
                     + "set_db_title and set_kyber_enabled change database metadata. "
                     + "create_design (optional template), update_design, import_design_element (upsert), patch_design, "
                     + "copy_design, rename_design, update_content, recompile_lotusscript, inherit_design, "
