@@ -38,6 +38,7 @@ public final class AldhaniSelfTest {
         fillsInventoryFromTypedReadsWhenExportSkips();
         createsAnAllowlistedDatabase();
         createsANewNsfAndKeepsDesigning();
+        deletesAnAllowlistedDatabaseWhenAsked();
         System.out.println("aldhani self-test ok");
     }
 
@@ -905,7 +906,12 @@ public final class AldhaniSelfTest {
         } catch (IllegalArgumentException expected) {
             expect("invalid_grant", expected.getMessage());
         }
-        String damaged = access.accessToken().substring(0, access.accessToken().length() - 2) + "aa";
+        String token = access.accessToken();
+        int signature = token.lastIndexOf('.') + 1;
+        char current = token.charAt(signature);
+        char flipped = current == 'A' ? 'B' : 'A';
+        String damaged = token.substring(0, signature) + flipped + token.substring(signature + 1);
+        expect(false, damaged.equals(token));
         expect(false, store.accessValid(damaged));
 
         String registered = store.register(List.of("https://client.example/callback"));
@@ -1199,6 +1205,81 @@ public final class AldhaniSelfTest {
         expect(true, fromTemplate.allowedNsf().stream().anyMatch(path -> path.equalsIgnoreCase("from-template.nsf")));
     }
 
+    private static void deletesAnAllowlistedDatabaseWhenAsked() {
+        RecordingKyber off = new RecordingKyber();
+        DesignTools writesOnly = new DesignTools(writable(), off);
+        expect(false, writesOnly.databaseDeletesEnabled());
+        expect(36, writesOnly.names().size());
+        expect(true, writesOnly.call("delete_database", Map.of()).error());
+        expect(0, off.calls.size());
+
+        try {
+            AldhaniConfig.parse("""
+                    {
+                      "kyberBaseUrl": "https://domino.example",
+                      "kyberUser": "reader",
+                      "kyberPassword": "secret",
+                      "bearerToken": "token",
+                      "allowedNsf": ["aldhanitest.nsf"],
+                      "allowDatabaseDelete": true
+                    }""");
+            throw new AssertionError("allowDatabaseDelete without allowWrite");
+        } catch (IllegalArgumentException expected) {
+            expect(true, expected.getMessage().contains("allowDatabaseDelete requires allowWrite"));
+        }
+
+        MissingAfterDeleteKyber kyber = new MissingAfterDeleteKyber();
+        DesignTools tools = new DesignTools(AldhaniConfig.parse("""
+                {
+                  "kyberBaseUrl": "https://domino.example",
+                  "kyberUser": "reader",
+                  "kyberPassword": "secret",
+                  "bearerToken": "token",
+                  "allowedNsf": ["aldhanitest.nsf", "throwaway.nsf"],
+                  "allowWrite": true,
+                  "allowDatabaseDelete": true
+                }"""), kyber);
+        expect(true, tools.databaseDeletesEnabled());
+        expect(37, tools.names().size());
+        expect(false, tools.call("delete_database", Map.of("nsfPath", "throwaway.nsf")).error());
+        expect("DELETE /api/kyber-v1/database?nsfPath=throwaway.nsf", kyber.calls.get(kyber.calls.size() - 1));
+        expect(true, tools.allowedNsf().stream().anyMatch(path -> path.equalsIgnoreCase("throwaway.nsf")));
+        DesignTools.ToolResult later = tools.call("list_design", Map.of(
+                "type", "form", "nsfPath", "throwaway.nsf"));
+        expect(true, later.error());
+        expect(true, later.text().contains("Kyber returned HTTP 404"));
+        expect(true, tools.call("delete_database", Map.of("nsfPath", "../escape.nsf")).error());
+        expect(true, tools.call("delete_database", Map.of("nsfPath", "secret.nsf")).error());
+
+        DesignTools gated = new DesignTools(AldhaniConfig.parse("""
+                {
+                  "kyberBaseUrl": "https://domino.example",
+                  "kyberUser": "reader",
+                  "kyberPassword": "secret",
+                  "bearerToken": "token",
+                  "allowedNsf": ["aldhanitest.nsf", "throwaway.nsf"],
+                  "allowWrite": true,
+                  "allowDatabaseDelete": true,
+                  "writeNsf": ["aldhanitest.nsf"]
+                }"""), new RecordingKyber());
+        expect(true, gated.call("delete_database", Map.of("nsfPath", "throwaway.nsf")).error());
+
+        McpProtocol protocol = new McpProtocol(tools);
+        McpProtocol.HttpReply listed = protocol.handle("""
+                {"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
+        List<?> definitions = (List<?>) Json.object(Json.object(Json.parse(listed.body())).get("result")).get("tools");
+        expect(37, definitions.size());
+        Map<String, Object> delete = null;
+        for (Object raw : definitions) {
+            Map<String, Object> tool = Json.object(raw);
+            if ("delete_database".equals(tool.get("name"))) {
+                delete = tool;
+            }
+        }
+        expect(true, delete != null);
+        expect(Boolean.TRUE, Json.object(delete.get("annotations")).get("destructiveHint"));
+    }
+
     private static void syncsExportedDesign() throws Exception {
         DesignTools plain = new DesignTools(sample(), path -> {
             throw new AssertionError(path);
@@ -1317,6 +1398,28 @@ public final class AldhaniSelfTest {
                   "allowedNsf": ["aldhanitest.nsf"],
                   "allowWrite": true
                 }""");
+    }
+
+    private static final class MissingAfterDeleteKyber implements KyberExchange {
+        final List<String> calls = new ArrayList<>();
+        boolean deleted;
+
+        public String get(String pathAndQuery) {
+            calls.add("GET " + pathAndQuery);
+            if (deleted && pathAndQuery.contains("throwaway.nsf")) {
+                throw new KyberException(404, "Database not found");
+            }
+            return "{\"Forms\":[]}";
+        }
+
+        public String exchange(String method, String pathAndQuery, String body, String contentType) {
+            calls.add(method + " " + pathAndQuery);
+            if ("DELETE".equals(method) && pathAndQuery.contains("/database?")) {
+                deleted = true;
+                return "{\"success\":true,\"nsfPath\":\"throwaway.nsf\"}";
+            }
+            return "{\"ok\":true}";
+        }
     }
 
     private static final class RecordingKyber implements KyberExchange {

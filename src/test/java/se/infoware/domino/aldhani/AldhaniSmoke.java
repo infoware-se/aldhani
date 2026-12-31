@@ -122,8 +122,13 @@ public final class AldhaniSmoke {
                 "repo_path", "repo_status", "sync_repo", "debug_kyber"));
         boolean writes = toolNames.contains("create_design");
         if (writes) {
+            expected.add("create_database");
+            expected.add("create_database_from_template");
+            if (toolNames.contains("delete_database")) {
+                expected.add("delete_database");
+            }
             expected.addAll(List.of(
-                    "create_database", "create_database_from_template", "set_db_title", "set_kyber_enabled",
+                    "set_db_title", "set_kyber_enabled",
                     "create_design", "update_design", "patch_design",
                     "copy_design", "rename_design", "update_content", "recompile_lotusscript",
                     "inherit_design", "import_design_element", "delete_design", "validate_design"));
@@ -255,9 +260,11 @@ public final class AldhaniSmoke {
                     && !"import_design_element".equals(name)
                     && !"delete_design".equals(name) && !"sync_repo".equals(name)
                     && !"create_database".equals(name) && !"create_database_from_template".equals(name)
+                    && !"delete_database".equals(name)
                     && !"set_db_title".equals(name) && !"set_kyber_enabled".equals(name);
             expect(read, annotations.get("readOnlyHint"));
-            expect("delete_design".equals(name), annotations.get("destructiveHint"));
+            expect("delete_design".equals(name) || "delete_database".equals(name),
+                    annotations.get("destructiveHint"));
         }
         if (!writes) {
             return;

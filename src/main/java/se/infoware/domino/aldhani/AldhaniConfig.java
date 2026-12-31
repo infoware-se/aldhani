@@ -25,6 +25,11 @@ final class AldhaniConfig {
      * remains refused regardless.
      */
     final boolean allowAclWrite;
+    /**
+     * Opt-in for {@code delete_database}. Requires {@link #allowWrite}. Database delete stays
+     * off when this is missing or false, even if design writes are on.
+     */
+    final boolean allowDatabaseDelete;
     /** Null means every allowlisted NSF may be written when {@link #allowWrite} is true. */
     final List<String> writeNsf;
     final String publicBaseUrl;
@@ -41,6 +46,7 @@ final class AldhaniConfig {
             boolean insecureTls,
             boolean allowWrite,
             boolean allowAclWrite,
+            boolean allowDatabaseDelete,
             List<String> writeNsf,
             String publicBaseUrl,
             String oauthSubject,
@@ -54,6 +60,7 @@ final class AldhaniConfig {
         this.insecureTls = insecureTls;
         this.allowWrite = allowWrite;
         this.allowAclWrite = allowAclWrite;
+        this.allowDatabaseDelete = allowDatabaseDelete;
         this.writeGrant = writeNsf == null ? null : new ArrayList<>(writeNsf);
         this.writeNsf = this.writeGrant == null ? null : List.copyOf(this.writeGrant);
         this.publicBaseUrl = publicBaseUrl;
@@ -102,6 +109,10 @@ final class AldhaniConfig {
         if (allowAclWrite && !allowWrite) {
             throw new IllegalArgumentException("allowAclWrite requires allowWrite");
         }
+        boolean allowDatabaseDelete = Boolean.TRUE.equals(root.get("allowDatabaseDelete"));
+        if (allowDatabaseDelete && !allowWrite) {
+            throw new IllegalArgumentException("allowDatabaseDelete requires allowWrite");
+        }
         List<String> writeNsf = pathList(root, "writeNsf");
         AldhaniConfig config = new AldhaniConfig(
                 base,
@@ -112,6 +123,7 @@ final class AldhaniConfig {
                 insecure,
                 allowWrite,
                 allowAclWrite,
+                allowDatabaseDelete,
                 writeNsf,
                 optional(root, "publicBaseUrl"),
                 optional(root, "oauthSubject"),
