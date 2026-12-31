@@ -906,7 +906,12 @@ public final class AldhaniSelfTest {
         } catch (IllegalArgumentException expected) {
             expect("invalid_grant", expected.getMessage());
         }
-        String damaged = access.accessToken().substring(0, access.accessToken().length() - 2) + "aa";
+        String token = access.accessToken();
+        int signature = token.lastIndexOf('.') + 1;
+        char current = token.charAt(signature);
+        char flipped = current == 'A' ? 'B' : 'A';
+        String damaged = token.substring(0, signature) + flipped + token.substring(signature + 1);
+        expect(false, damaged.equals(token));
         expect(false, store.accessValid(damaged));
 
         String registered = store.register(List.of("https://client.example/callback"));
