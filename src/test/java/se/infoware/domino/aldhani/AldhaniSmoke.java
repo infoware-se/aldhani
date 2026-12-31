@@ -120,6 +120,7 @@ public final class AldhaniSmoke {
                 "list_fields", "list_columns", "list_acl_entries", "list_acl_roles",
                 "list_scopes", "get_schema", "list_documents", "get_document", "query_documents",
                 "run_formula", "query_formula",
+                "list_attachments", "get_attachment", "get_richtext",
                 "get_design_summary", "diff_design", "list_agents_schedule",
                 "compare_inventories",
                 "repo_path", "repo_status", "sync_repo", "debug_kyber"));
@@ -135,7 +136,8 @@ public final class AldhaniSmoke {
                     "create_design", "update_design", "patch_design",
                     "copy_design", "rename_design", "update_content", "recompile_lotusscript",
                     "inherit_design", "import_design", "import_design_element", "delete_design", "validate_design",
-                    "enable_rest", "create_document", "update_document", "delete_document"));
+                    "enable_rest", "create_document", "update_document", "delete_document",
+                    "add_attachment", "delete_attachment"));
             if (toolNames.contains("run_agent")) {
                 expected.addAll(List.of("run_agent", "run_agent_with_context"));
             }
@@ -278,18 +280,19 @@ public final class AldhaniSmoke {
                     && !"replace_acl".equals(name)
                     && !"enable_rest".equals(name) && !"create_document".equals(name)
                     && !"update_document".equals(name) && !"delete_document".equals(name)
-                    && !"run_agent".equals(name) && !"run_agent_with_context".equals(name);
+                    && !"run_agent".equals(name) && !"run_agent_with_context".equals(name)
+                    && !"add_attachment".equals(name) && !"delete_attachment".equals(name);
             expect(read, annotations.get("readOnlyHint"));
             expect("delete_design".equals(name) || "delete_database".equals(name)
                             || "import_design".equals(name) || "delete_acl_entry".equals(name)
                             || "delete_acl_role".equals(name) || "replace_acl".equals(name)
-                            || "delete_document".equals(name),
+                            || "delete_document".equals(name) || "delete_attachment".equals(name),
                     annotations.get("destructiveHint"));
         }
         if (!writes) {
             return;
         }
-        expect(true, toolDefs.size() >= 48);
+        expect(true, toolDefs.size() >= 53);
     }
 
     private static void assertListLimit(HttpClient http, String url, String token) {

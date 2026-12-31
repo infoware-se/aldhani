@@ -479,6 +479,38 @@ final class McpProtocol {
                 List.of(),
                 read));
         definitions.add(tool(
+                "list_attachments",
+                "Lists attachment names on one application document via DRAPI GET /attachmentnames/{unid}.",
+                Map.of(
+                        "unid", prop("string", "Document UNID, 32 hex digits."),
+                        "includeEmbedded", prop("boolean", "When true, also list files embedded in rich text."),
+                        "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                        "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                List.of("unid"),
+                read));
+        definitions.add(tool(
+                "get_attachment",
+                "Reads one document attachment as contentBase64 via DRAPI GET /attachments/{unid}/{name}.",
+                Map.of(
+                        "unid", prop("string", "Document UNID, 32 hex digits."),
+                        "name", prop("string", "Attachment file name."),
+                        "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                        "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                List.of("unid", "name"),
+                read));
+        definitions.add(tool(
+                "get_richtext",
+                "Reads a rich-text item via DRAPI GET /richtext/{richTextAs}/{unid}. Default item is Body. Default richTextAs is html.",
+                Map.of(
+                        "unid", prop("string", "Document UNID, 32 hex digits."),
+                        "richTextAs", prop("string", "plain, mime, html, or markdown. Default html."),
+                        "item", prop("string", "Rich-text item name. Default Body."),
+                        "mode", prop("string", "Schema mode."),
+                        "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                        "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                List.of("unid"),
+                read));
+        definitions.add(tool(
                 "get_design_summary",
                 "Compact inventory for one design note: aliases, kind, comment, agent trigger/schedule, "
                         + "field or column counts, view forms. DXL omitted unless includeDxl is true. "
@@ -819,6 +851,30 @@ final class McpProtocol {
                             "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
                     List.of("unid"),
                     hints(false, true, true)));
+            definitions.add(tool(
+                    "add_attachment",
+                    "Adds one attachment to an application document via DRAPI POST /attachments/{unid}. Requires allowWrite.",
+                    Map.of(
+                            "unid", prop("string", "Document UNID, 32 hex digits."),
+                            "name", prop("string", "Attachment file name."),
+                            "contentBase64", prop("string", "File bytes as Base64."),
+                            "contentType", prop("string", "Optional MIME type, for example text/plain."),
+                            "fieldName", prop("string", "Optional rich-text field that holds the attachment."),
+                            "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of("unid", "name", "contentBase64"),
+                    hints(false, false, false)));
+            definitions.add(tool(
+                    "delete_attachment",
+                    "Deletes one document attachment via DRAPI DELETE /attachments/{unid}/{name}. Requires allowWrite.",
+                    Map.of(
+                            "unid", prop("string", "Document UNID, 32 hex digits."),
+                            "name", prop("string", "Attachment file name."),
+                            "fieldName", prop("string", "Optional rich-text field that holds the attachment."),
+                            "scope", prop("string", "DRAPI scope name. Required only when the NSF has more than one schema."),
+                            "nsfPath", prop("string", "NSF path. Defaults to the only allowed database.")),
+                    List.of("unid", "name"),
+                    hints(false, true, true)));
             if (tools.agentRunsEnabled()) {
                 definitions.add(tool(
                         "run_agent",
@@ -942,7 +998,8 @@ final class McpProtocol {
                     "list_fields", "list_columns", "get_design_summary", "diff_design",
                     "list_agents_schedule", "compare_inventories", "list_acl_entries",
                     "list_acl_roles", "list_scopes", "get_schema", "list_documents",
-                    "get_document", "query_documents", "run_formula", "query_formula" ->
+                    "get_document", "query_documents", "run_formula", "query_formula",
+                    "list_attachments", "get_attachment", "get_richtext" ->
                     designObjectSchema();
             case "list_templates", "create_database", "create_database_from_template", "delete_database",
                     "set_db_title", "set_kyber_enabled", "recompile_lotusscript", "inherit_design",
@@ -950,7 +1007,8 @@ final class McpProtocol {
                     "update_content", "import_design", "import_design_element", "delete_design",
                     "set_acl_entry", "delete_acl_entry", "create_acl_role", "delete_acl_role",
                     "replace_acl", "enable_rest", "create_document", "update_document",
-                    "delete_document", "run_agent", "run_agent_with_context" ->
+                    "delete_document", "add_attachment", "delete_attachment",
+                    "run_agent", "run_agent_with_context" ->
                     objectSchema();
             default -> null;
         };
@@ -1116,7 +1174,7 @@ final class McpProtocol {
                 + "Database delete stays off until allowDatabaseDelete is true. "
                 + "Agent run stays off until allowAgentRun is true. "
                 + "list_acl_entries and list_acl_roles read structured ACL without DXL. "
-                + "list_scopes, get_schema, list_documents, get_document, query_documents, run_formula, and query_formula read DRAPI document access for an allowlisted NSF. "
+                + "list_scopes, get_schema, list_documents, get_document, query_documents, run_formula, query_formula, list_attachments, get_attachment, and get_richtext read DRAPI document access for an allowlisted NSF. "
                 + "Prompts review_design and explain_design say how to read one element. "
                 + "Send the caller token as Authorization: Aldhani or X-Aldhani-Token "
                 + "(OAuth access tokens use the same headers; Domino may swallow Authorization: Bearer). ";
@@ -1129,7 +1187,7 @@ final class McpProtocol {
                     + "import_design writes a full export document to an allowlisted NSF. "
                     + "Residual notes use type designnote. "
                     + "validate_design writes nothing. Bulk ACL DXL replace stays off until allowAclWrite is true. "
-                    + "enable_rest, create_document, update_document, and delete_document write DRAPI documents when allowWrite is true.";
+                    + "enable_rest, create_document, update_document, delete_document, add_attachment, and delete_attachment write DRAPI documents when allowWrite is true.";
             if (tools.databaseDeletesEnabled()) {
                 writes += " delete_database deletes one allowlisted KyberEnabled NSF when allowDatabaseDelete is true.";
             } else {

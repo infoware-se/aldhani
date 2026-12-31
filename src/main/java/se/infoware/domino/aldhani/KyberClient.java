@@ -19,6 +19,11 @@ import javax.net.ssl.X509TrustManager;
 interface KyberGet {
     String get(String pathAndQuery);
 
+    /** Binary GET. Default refuses so a string-only mock stays a string client. */
+    default byte[] getBytes(String pathAndQuery) {
+        throw new IllegalArgumentException("DRAPI client cannot read bytes");
+    }
+
     /** Last Kyber HTTP exchange for support dumps. Never includes tokens or bodies. */
     default Map<String, Object> lastExchange() {
         return Map.of();
@@ -28,6 +33,11 @@ interface KyberGet {
 /** Kyber calls that send a body. Reads stay on {@link KyberGet}. */
 interface KyberExchange extends KyberGet {
     String exchange(String method, String pathAndQuery, String body, String contentType);
+
+    /** Multipart upload. Default refuses so a string-only mock stays a string client. */
+    default String postMultipart(String pathAndQuery, String fileName, String contentType, byte[] data) {
+        throw new IllegalArgumentException("DRAPI client cannot write attachments");
+    }
 }
 
 final class KyberClient implements KyberExchange {
@@ -57,6 +67,18 @@ final class KyberClient implements KyberExchange {
 
     public String exchange(String method, String pathAndQuery, String body, String contentType) {
         return send(method, pathAndQuery, body, contentType, true);
+    }
+
+    public byte[] getBytes(String pathAndQuery) {
+        return sendBytes("GET", pathAndQuery, null, "*/*", true);
+    }
+
+    public String postMultipart(String pathAndQuery, String fileName, String contentType, byte[] data) {
+        String boundary = "----Aldhani" + Long.toHexString(System.nanoTime());
+        byte[] body = multipart(boundary, fileName, contentType, data == null ? new byte[0] : data);
+        return new String(
+                sendBytes("POST", pathAndQuery, body, "multipart/form-data; boundary=" + boundary, true),
+                StandardCharsets.UTF_8);
     }
 
     public Map<String, Object> lastExchange() {
@@ -105,6 +127,67 @@ final class KyberClient implements KyberExchange {
             throw new KyberException(response.statusCode(), clip(response.body()));
         }
         return response.body();
+    }
+
+    private byte[] sendBytes(
+            String method, String pathAndQuery, byte[] body, String contentType, boolean retryOnUnauthorized) {
+        if (Thread.currentThread().isInterrupted()) {
+            remember(method, pathAndQuery, 0, false, "interrupted");
+            throw new KyberException(0, "Kyber call was interrupted");
+        }
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(config.kyberBaseUrl + pathAndQuery))
+                .timeout(Duration.ofSeconds(120));
+        if ("GET".equals(method)) {
+            request.header("Accept", "*/*");
+            request.GET();
+        } else {
+            request.header("Accept", "application/json");
+            request.header("Content-Type", contentType);
+            request.method(method, HttpRequest.BodyPublishers.ofByteArray(body == null ? new byte[0] : body));
+        }
+        if (!pathAndQuery.startsWith("/api/v1/auth")) {
+            request.header("Authorization", "Bearer " + token());
+        }
+        HttpResponse<byte[]> response;
+        try {
+            response = http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            remember(method, pathAndQuery, 0, false, "interrupted");
+            throw new KyberException(0, "Kyber call was interrupted");
+        } catch (Exception ex) {
+            remember(method, pathAndQuery, 0, false, "Kyber call failed: " + ex.getMessage());
+            throw new KyberException(0, "Kyber call failed: " + ex.getMessage());
+        }
+        if (response.statusCode() == 401 && retryOnUnauthorized && !pathAndQuery.startsWith("/api/v1/auth")) {
+            synchronized (loginLock) {
+                bearer = null;
+            }
+            return sendBytes(method, pathAndQuery, body, contentType, false);
+        }
+        boolean ok = response.statusCode() >= 200 && response.statusCode() < 300;
+        String error = ok ? null : clip(new String(response.body() == null ? new byte[0] : response.body(), StandardCharsets.UTF_8));
+        remember(method, pathAndQuery, response.statusCode(), ok, error);
+        if (!ok) {
+            throw new KyberException(response.statusCode(), error == null ? "" : error);
+        }
+        return response.body() == null ? new byte[0] : response.body();
+    }
+
+    private static byte[] multipart(String boundary, String fileName, String contentType, byte[] data) {
+        String safeName = fileName.replace("\"", "").replace("\r", "").replace("\n", "");
+        String type = contentType == null || contentType.isBlank() ? "application/octet-stream" : contentType;
+        String header = "--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"filename\"; filename=\"" + safeName + "\"\r\n"
+                + "Content-Type: " + type + "\r\n\r\n";
+        String footer = "\r\n--" + boundary + "--\r\n";
+        byte[] head = header.getBytes(StandardCharsets.UTF_8);
+        byte[] tail = footer.getBytes(StandardCharsets.UTF_8);
+        byte[] body = new byte[head.length + data.length + tail.length];
+        System.arraycopy(head, 0, body, 0, head.length);
+        System.arraycopy(data, 0, body, head.length, data.length);
+        System.arraycopy(tail, 0, body, head.length + data.length, tail.length);
+        return body;
     }
 
     private void remember(String method, String pathAndQuery, int status, boolean ok, String error) {
