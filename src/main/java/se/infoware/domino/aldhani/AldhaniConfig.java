@@ -77,6 +77,10 @@ final class AldhaniConfig {
     }
 
     static Path configFile() {
+        String property = System.getProperty("aldhani.config");
+        if (property != null && !property.isBlank()) {
+            return Path.of(property);
+        }
         String override = System.getenv("ALDHANI_CONFIG");
         if (override != null && !override.isBlank()) {
             return Path.of(override);

@@ -20,7 +20,7 @@ Coding rules live in [CODING_STANDARDS.md](CODING_STANDARDS.md). Public product 
 | Build and self-test | `.\build.ps1` | CI `build`; local change |
 | SpotBugs | `.\tools\run-spotbugs.ps1` | CI `spotbugs` |
 | Jazzer | `.\tools\run-fuzz.ps1` | CI `fuzz` on every change; not a merge gate |
-| Live smoke | `.\smoke.ps1` | Lab host after install |
+| Live smoke | `.\smoke.ps1 -Url <mcp>` | Lab host after install |
 
 ## Pull requests
 

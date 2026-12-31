@@ -85,7 +85,7 @@ sequenceDiagram
 
 Two checks happen on every call.
 
-1. The servlet accepts `Authorization: Aldhani`, `X-Aldhani-Token`, the `aldhani_at` cookie, or an access token Aldhani itself signed. An opaque token is compared with `bearerToken`. A JWT is accepted when Aldhani signed it, it is unexpired, and it carries the `aldhani` scope.
+1. The servlet accepts `Authorization: Aldhani`, `X-Aldhani-Token`, the `aldhani_at` cookie, or an access token Aldhani itself signed. An opaque token is compared with `bearerToken`. A JWT is accepted when Aldhani signed it, `iss` and `aud` match this host, it is unexpired, and it carries the `aldhani` scope.
 2. The servlet logs in to Kyber with `kyberUser` and `kyberPassword`, then sends Kyber's bearer on the design request.
 
 The allowlist is applied before Kyber is called, except `create_database` and `create_database_from_template`, which may name a new path-safe NSF when `allowWrite` is true. A path that contains `..`, starts with `/`, or contains `:` is rejected. When `allowedNsf` has one entry, `nsfPath` may be omitted and that entry is used. When several are listed, omit `nsfPath` only after the MCP session has already used one: the servlet remembers that NSF for later calls on the same `MCP-Session-Id`. A missing `nsfPath` with no session default returns an error that names every allowlisted path. `list_databases` asks Kyber for databases and then keeps only allowlist names. Names on the allowlist that Kyber did not return are listed under `missing`.
@@ -439,6 +439,8 @@ Read tools are marked read-only. `delete_design`, `delete_database`, `import_des
 ```powershell
 .\smoke.ps1 -Url https://domino.example/mcp -Config C:\Domino\Data\aldhani.json
 ```
+
+`smoke.ps1` needs `-Url` or `ALDHANI_MCP_URL`.
 
 The script reads `bearerToken` from the config file and does not print it. It is not part of `build.ps1`.
 
