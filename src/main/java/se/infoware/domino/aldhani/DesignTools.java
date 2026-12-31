@@ -851,6 +851,7 @@ final class DesignTools {
                 dxlByKey.put(inventoryKey(entry), dxl);
             }
         }
+        recoverSkippedFromTypedReads(nsf, inventory, document.get("skipped"));
         fillMissingUnids(nsf, inventory);
         Map<String, Map<String, Object>> rows = new LinkedHashMap<>();
         for (Object item : inventory) {
@@ -1235,6 +1236,7 @@ final class DesignTools {
             }
             inventory.add(entry);
         }
+        List<Object> skipped = recoverSkippedFromTypedReads(nsf, inventory, document.get("skipped"));
         fillMissingUnids(nsf, inventory);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("nsfPath", nsf);
@@ -1247,36 +1249,12 @@ final class DesignTools {
         }
         result.put("elementCount", inventory.size());
         result.put("elements", inventory);
-        Object skipped = document.get("skipped");
-        if (skipped instanceof List<?> list && !list.isEmpty()) {
-            result.put("skipped", list.size());
+        if (!skipped.isEmpty()) {
+            result.put("skipped", skipped.size());
             List<Object> details = new ArrayList<>();
-            int limit = Math.min(list.size(), SKIPPED_DETAIL_LIMIT);
+            int limit = Math.min(skipped.size(), SKIPPED_DETAIL_LIMIT);
             for (int i = 0; i < limit; i++) {
-                Object item = list.get(i);
-                if (!(item instanceof Map<?, ?>)) {
-                    continue;
-                }
-                Map<String, Object> source = Json.object(item);
-                Map<String, Object> row = new LinkedHashMap<>();
-                String type = Json.string(source.get("type"));
-                if (type != null && !type.isBlank()) {
-                    row.put("type", type);
-                }
-                String name = Json.string(source.get("name"));
-                if (name != null && !name.isBlank()) {
-                    row.put("name", name);
-                }
-                String message = Json.string(source.get("message"));
-                if (message == null) {
-                    message = Json.string(source.get("error"));
-                }
-                if (message != null && !message.isBlank()) {
-                    row.put("message", message);
-                }
-                if (!row.isEmpty()) {
-                    details.add(row);
-                }
+                details.add(skipped.get(i));
             }
             if (!details.isEmpty()) {
                 result.put("skippedElements", details);
@@ -1330,6 +1308,183 @@ final class DesignTools {
             }
         }
         throw new IllegalArgumentException("launchsettings not found");
+    }
+
+    /**
+     * Kyber export can skip a style sheet or shared column that typed GET still reads. Add those
+     * notes from {@code list_design}, or from {@code get_design} when the list row is missing.
+     * Notes that typed reads also cannot return stay in {@code skipped}.
+     */
+    private List<Object> recoverSkippedFromTypedReads(String nsf, List<Object> inventory, Object skippedRaw) {
+        List<Object> remaining = new ArrayList<>();
+        if (!(skippedRaw instanceof List<?> skipped) || skipped.isEmpty()) {
+            return remaining;
+        }
+        Set<String> present = new LinkedHashSet<>();
+        for (Object item : inventory) {
+            if (item instanceof Map<?, ?>) {
+                String key = inventoryKey(Json.object(item));
+                if (key != null) {
+                    present.add(key);
+                }
+            }
+        }
+        Map<String, List<Map<String, Object>>> pending = new LinkedHashMap<>();
+        for (Object item : skipped) {
+            if (!(item instanceof Map<?, ?>)) {
+                continue;
+            }
+            Map<String, Object> source = Json.object(item);
+            Map<String, Object> row = skippedRow(source);
+            String type = Json.string(row.get("type"));
+            String name = Json.string(row.get("name"));
+            if (type == null || type.isBlank()) {
+                if (!row.isEmpty()) {
+                    remaining.add(row);
+                }
+                continue;
+            }
+            String key = AldhaniConfig.lower(type) + "\0" + (name == null ? "" : AldhaniConfig.lower(name));
+            if (present.contains(key)) {
+                continue;
+            }
+            pending.computeIfAbsent(AldhaniConfig.lower(type), ignored -> new ArrayList<>()).add(row);
+        }
+        String query = KyberClient.query("nsfPath", nsf);
+        for (Map.Entry<String, List<Map<String, Object>>> group : pending.entrySet()) {
+            DesignKind kind;
+            try {
+                kind = resolve(group.getKey());
+            } catch (IllegalArgumentException ignored) {
+                remaining.addAll(group.getValue());
+                continue;
+            }
+            if ("launchsettings".equals(kind.path)) {
+                remaining.addAll(group.getValue());
+                continue;
+            }
+            Map<String, Map<String, Object>> listed = Map.of();
+            if (!kind.singleton) {
+                listed = listedByName(safeGet("/api/kyber-v1/" + kind.path + "?" + query));
+            }
+            for (Map<String, Object> skip : group.getValue()) {
+                Map<String, Object> recovered = recoverSkippedNote(nsf, kind, skip, listed);
+                if (recovered == null) {
+                    remaining.add(skip);
+                    continue;
+                }
+                String key = inventoryKey(recovered);
+                if (key != null && present.add(key)) {
+                    inventory.add(recovered);
+                }
+            }
+        }
+        return remaining;
+    }
+
+    private Map<String, Object> recoverSkippedNote(
+            String nsf,
+            DesignKind kind,
+            Map<String, Object> skip,
+            Map<String, Map<String, Object>> listed) {
+        String name = Json.string(skip.get("name"));
+        Map<String, Object> source = null;
+        if (!kind.singleton && name != null && !name.isBlank()) {
+            source = listed.get(AldhaniConfig.lower(name));
+        }
+        if (source == null) {
+            source = readTypedNote(nsf, kind, name);
+        }
+        if (source == null) {
+            return null;
+        }
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("type", kind.singleton ? kind.path : kyberType(kind.path));
+        String recoveredName = Json.string(source.get("name"));
+        if (recoveredName == null || recoveredName.isBlank()) {
+            recoveredName = name;
+        }
+        if (recoveredName != null && !recoveredName.isBlank()) {
+            row.put("name", recoveredName);
+        }
+        copyIdentity(row, source);
+        return row;
+    }
+
+    private Map<String, Map<String, Object>> listedByName(String body) {
+        Map<String, Map<String, Object>> byName = new LinkedHashMap<>();
+        if (body == null) {
+            return byName;
+        }
+        Object parsed;
+        try {
+            parsed = Json.parse(body);
+        } catch (IllegalArgumentException ex) {
+            return byName;
+        }
+        if (!(parsed instanceof Map<?, ?>)) {
+            return byName;
+        }
+        Object raw = Json.object(parsed).get("elements");
+        if (!(raw instanceof List<?> elements)) {
+            return byName;
+        }
+        for (Object item : elements) {
+            if (!(item instanceof Map<?, ?>)) {
+                continue;
+            }
+            Map<String, Object> element = Json.object(item);
+            String name = Json.string(element.get("name"));
+            if (name != null && !name.isBlank()) {
+                byName.putIfAbsent(AldhaniConfig.lower(name), element);
+            }
+        }
+        return byName;
+    }
+
+    private Map<String, Object> readTypedNote(String nsf, DesignKind kind, String name) {
+        try {
+            Map<String, Object> arguments = new LinkedHashMap<>();
+            arguments.put("nsfPath", nsf);
+            arguments.put("type", kind.path);
+            if (!kind.singleton) {
+                if (name == null || name.isBlank()) {
+                    return null;
+                }
+                arguments.put("name", name);
+            }
+            return Json.object(Json.parse(getDesign(arguments)));
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private String safeGet(String pathAndQuery) {
+        try {
+            return kyber.get(pathAndQuery);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static Map<String, Object> skippedRow(Map<String, Object> source) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        String type = Json.string(source.get("type"));
+        if (type != null && !type.isBlank()) {
+            row.put("type", type);
+        }
+        String name = Json.string(source.get("name"));
+        if (name != null && !name.isBlank()) {
+            row.put("name", name);
+        }
+        String message = Json.string(source.get("message"));
+        if (message == null) {
+            message = Json.string(source.get("error"));
+        }
+        if (message != null && !message.isBlank()) {
+            row.put("message", message);
+        }
+        return row;
     }
 
     /**

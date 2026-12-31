@@ -35,6 +35,7 @@ public final class AldhaniSelfTest {
         inventoriesDesignWithoutDxl();
         fillsInventoryUnidFromListDesign();
         readsLaunchSettingsFromExport();
+        fillsInventoryFromTypedReadsWhenExportSkips();
         createsAnAllowlistedDatabase();
         System.out.println("aldhani self-test ok");
     }
@@ -972,12 +973,14 @@ public final class AldhaniSelfTest {
 
     private static void inventoriesDesignWithoutDxl() {
         DesignTools tools = new DesignTools(sample(), path -> {
-            expect(true, path.contains("/export"));
-            return """
-                    {"nsfPath":"aldhanitest.nsf","elements":[
-                      {"type":"image","name":"$DBIcon","noteId":"136","unid":"AAA","dxl":"<note/>"},
-                      {"type":"form","name":"Note","noteId":"13a","unid":"FORMUNIDFORMUNIDFORMUNIDFORMUNID","dxl":"<form/>"}
-                    ],"skipped":[{"type":"frameset","name":"Broken","message":"cannot read"}]}""";
+            if (path.contains("/export")) {
+                return """
+                        {"nsfPath":"aldhanitest.nsf","elements":[
+                          {"type":"image","name":"$DBIcon","noteId":"136","unid":"AAA","dxl":"<note/>"},
+                          {"type":"form","name":"Note","noteId":"13a","unid":"FORMUNIDFORMUNIDFORMUNIDFORMUNID","dxl":"<form/>"}
+                        ],"skipped":[{"type":"frameset","name":"Broken","message":"cannot read"}]}""";
+            }
+            throw new IllegalArgumentException("cannot read");
         });
         DesignTools.ToolResult result = tools.call("inventory_design", Map.of());
         expect(false, result.error());
@@ -1048,6 +1051,65 @@ public final class AldhaniSelfTest {
         expect(true, calls.stream().anyMatch(path -> path.startsWith("/api/kyber-v1/xpagesresources?")));
         expect(true, calls.stream().anyMatch(path -> path.startsWith("/api/kyber-v1/xspproperties?")));
         expect(false, calls.stream().anyMatch(path -> path.startsWith("/api/kyber-v1/forms?")));
+    }
+
+    private static void fillsInventoryFromTypedReadsWhenExportSkips() {
+        List<String> calls = new ArrayList<>();
+        DesignTools tools = new DesignTools(sample(), path -> {
+            calls.add(path);
+            if (path.startsWith("/api/kyber-v1/export")) {
+                return """
+                        {"nsfPath":"aldhanitest.nsf","elements":[
+                          {"type":"form","name":"Main","noteId":"13a","unid":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","dxl":"<form/>"}
+                        ],"skipped":[
+                          {"type":"stylesheet","name":"ProbeCss.css","message":"DXL exporter omitted payload (named shell only); source NSF unchanged"},
+                          {"type":"sharedcolumn","name":"ProbeSharedColumn","message":"DXL exporter omitted payload (named shell only); source NSF unchanged"},
+                          {"type":"frameset","name":"Broken","message":"cannot read"}
+                        ]}""";
+            }
+            if (path.startsWith("/api/kyber-v1/stylesheets?")) {
+                return """
+                        {"StyleSheets":["ProbeCss.css"],"elements":[
+                          {"name":"ProbeCss.css","noteId":"2a1","unid":"11111111111111111111111111111111"}
+                        ]}""";
+            }
+            if (path.startsWith("/api/kyber-v1/sharedcolumns?")) {
+                return """
+                        {"SharedColumns":["ProbeSharedColumn"],"elements":[
+                          {"name":"ProbeSharedColumn","noteId":"2b2","unid":"22222222222222222222222222222222"}
+                        ]}""";
+            }
+            throw new IllegalArgumentException("cannot read");
+        });
+        DesignTools.ToolResult result = tools.call("inventory_design", Map.of());
+        expect(false, result.error());
+        Map<String, Object> json = Json.object(Json.parse(result.text()));
+        List<?> elements = (List<?>) json.get("elements");
+        expect(3, elements.size());
+        expect(3, ((Number) json.get("elementCount")).intValue());
+        boolean sawStylesheet = false;
+        boolean sawSharedColumn = false;
+        for (Object item : elements) {
+            Map<String, Object> row = Json.object(item);
+            if ("stylesheet".equals(row.get("type")) && "ProbeCss.css".equals(row.get("name"))) {
+                sawStylesheet = true;
+                expect("11111111111111111111111111111111", row.get("unid"));
+            }
+            if ("sharedcolumn".equals(row.get("type")) && "ProbeSharedColumn".equals(row.get("name"))) {
+                sawSharedColumn = true;
+                expect("22222222222222222222222222222222", row.get("unid"));
+            }
+            expect(false, row.containsKey("dxl"));
+        }
+        expect(true, sawStylesheet);
+        expect(true, sawSharedColumn);
+        expect(1, ((Number) json.get("skipped")).intValue());
+        List<?> skipped = (List<?>) json.get("skippedElements");
+        expect(1, skipped.size());
+        expect("Broken", Json.object(skipped.get(0)).get("name"));
+        expect(true, calls.stream().anyMatch(path -> path.startsWith("/api/kyber-v1/stylesheets?")));
+        expect(true, calls.stream().anyMatch(path -> path.startsWith("/api/kyber-v1/sharedcolumns?")));
+        expect(false, result.text().contains("<form"));
     }
 
     private static void readsLaunchSettingsFromExport() {
