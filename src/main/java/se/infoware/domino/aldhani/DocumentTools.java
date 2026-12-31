@@ -13,7 +13,8 @@ import java.util.Set;
  */
 final class DocumentTools {
     static final Set<String> READ_NAMES = Set.of(
-            "list_scopes", "get_schema", "list_documents", "get_document", "query_documents");
+            "list_scopes", "get_schema", "list_documents", "get_document", "query_documents",
+            "run_formula", "query_formula");
     static final Set<String> WRITE_NAMES = Set.of(
             "enable_rest", "create_document", "update_document", "delete_document");
     static final Set<String> AGENT_NAMES = Set.of("run_agent", "run_agent_with_context");
@@ -35,6 +36,8 @@ final class DocumentTools {
             case "list_documents" -> listDocuments(arguments);
             case "get_document" -> getDocument(arguments);
             case "query_documents" -> queryDocuments(arguments);
+            case "run_formula" -> runFormula(arguments);
+            case "query_formula" -> queryFormula(arguments);
             case "enable_rest" -> enableRest(arguments);
             case "create_document" -> createDocument(arguments);
             case "update_document" -> updateDocument(arguments);
@@ -68,6 +71,66 @@ final class DocumentTools {
         body.put("nsfPath", nsf);
         body.put("schemas", schemas(nsf));
         return Json.write(body);
+    }
+
+    /**
+     * Evaluates a Domino formula. {@code save} writes computed values back and needs
+     * {@code allowWrite}. Otherwise the call is a read.
+     */
+    private String runFormula(Map<String, Object> arguments) {
+        boolean save = Boolean.TRUE.equals(arguments.get("save"));
+        String nsf = save ? writable(nsf(arguments)) : allowlisted(nsf(arguments));
+        String formula = required(arguments, "formula");
+        boolean hasUnid = present(arguments, "unid");
+        boolean hasQuery = present(arguments, "query");
+        if (hasUnid && hasQuery) {
+            throw new IllegalArgumentException("pass unid or query, not both");
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("formula", formula);
+        body.put("save", save);
+        body.put("type", "domino");
+        body.put("user", "");
+        if (hasUnid) {
+            body.put("unid", unid(arguments));
+        }
+        if (hasQuery) {
+            body.put("query", Json.string(arguments.get("query")).trim());
+        }
+        String scope = scopeForNsf(nsf, arguments);
+        KyberExchange client = save ? writer() : exchange();
+        return client.exchange(
+                "POST",
+                "/api/v1/run/formula?" + KyberClient.query("dataSource", scope),
+                Json.write(body),
+                JSON);
+    }
+
+    private String queryFormula(Map<String, Object> arguments) {
+        String nsf = allowlisted(nsf(arguments));
+        String formula = Json.string(arguments.get("formula"));
+        if (formula == null || formula.isBlank()) {
+            formula = required(arguments, "query");
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("query", formula.trim());
+        String mode = Json.string(arguments.get("mode"));
+        if (mode != null && !mode.isBlank()) {
+            body.put("mode", mode.trim());
+        }
+        String scope = scopeForNsf(nsf, arguments);
+        String query = KyberClient.query("dataSource", scope);
+        if (arguments.get("count") instanceof Number count) {
+            query += "&" + KyberClient.query("count", Long.toString(count.longValue()));
+        }
+        if (arguments.get("start") instanceof Number start) {
+            query += "&" + KyberClient.query("start", Long.toString(start.longValue()));
+        }
+        return exchange().exchange(
+                "POST",
+                "/api/v1/queryformula?" + query,
+                Json.write(body),
+                JSON);
     }
 
     private String enableRest(Map<String, Object> arguments) {
