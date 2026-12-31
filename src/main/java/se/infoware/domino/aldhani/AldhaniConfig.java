@@ -30,6 +30,11 @@ final class AldhaniConfig {
      * off when this is missing or false, even if design writes are on.
      */
     final boolean allowDatabaseDelete;
+    /**
+     * Opt-in for {@code run_agent} and {@code run_agent_with_context}. Requires {@link #allowWrite}.
+     * Running an NSF agent is not a design write, so it stays off until this flag is set.
+     */
+    final boolean allowAgentRun;
     /** Null means every allowlisted NSF may be written when {@link #allowWrite} is true. */
     final List<String> writeNsf;
     final String publicBaseUrl;
@@ -47,6 +52,7 @@ final class AldhaniConfig {
             boolean allowWrite,
             boolean allowAclWrite,
             boolean allowDatabaseDelete,
+            boolean allowAgentRun,
             List<String> writeNsf,
             String publicBaseUrl,
             String oauthSubject,
@@ -61,6 +67,7 @@ final class AldhaniConfig {
         this.allowWrite = allowWrite;
         this.allowAclWrite = allowAclWrite;
         this.allowDatabaseDelete = allowDatabaseDelete;
+        this.allowAgentRun = allowAgentRun;
         this.writeGrant = writeNsf == null ? null : new ArrayList<>(writeNsf);
         this.writeNsf = this.writeGrant == null ? null : List.copyOf(this.writeGrant);
         this.publicBaseUrl = publicBaseUrl;
@@ -113,6 +120,10 @@ final class AldhaniConfig {
         if (allowDatabaseDelete && !allowWrite) {
             throw new IllegalArgumentException("allowDatabaseDelete requires allowWrite");
         }
+        boolean allowAgentRun = Boolean.TRUE.equals(root.get("allowAgentRun"));
+        if (allowAgentRun && !allowWrite) {
+            throw new IllegalArgumentException("allowAgentRun requires allowWrite");
+        }
         List<String> writeNsf = pathList(root, "writeNsf");
         AldhaniConfig config = new AldhaniConfig(
                 base,
@@ -124,6 +135,7 @@ final class AldhaniConfig {
                 allowWrite,
                 allowAclWrite,
                 allowDatabaseDelete,
+                allowAgentRun,
                 writeNsf,
                 optional(root, "publicBaseUrl"),
                 optional(root, "oauthSubject"),
@@ -204,6 +216,11 @@ final class AldhaniConfig {
     /** True when ACL tools may mutate this NSF ({@link #allowAclWrite} + {@link #writes}). */
     boolean writesAcl(String path) {
         return allowAclWrite && writes(path);
+    }
+
+    /** True when agent-run tools may execute in this NSF ({@link #allowAgentRun} + {@link #writes}). */
+    boolean runsAgents(String path) {
+        return allowAgentRun && writes(path);
     }
 
     private static List<String> pathList(Map<String, Object> root, String key) {

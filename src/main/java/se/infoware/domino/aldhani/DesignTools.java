@@ -191,7 +191,8 @@ final class DesignTools {
                 case "delete_design" -> deleteDesign(arguments);
                 case "validate_design" -> validateDesign(arguments);
                 case "list_scopes", "get_schema", "list_documents", "get_document", "query_documents",
-                        "enable_rest", "create_document", "update_document", "delete_document" ->
+                        "enable_rest", "create_document", "update_document", "delete_document",
+                        "run_agent", "run_agent_with_context" ->
                         documents.call(name, arguments);
                 default -> throw new IllegalArgumentException("Unknown tool " + name);
             };
@@ -1024,6 +1025,7 @@ final class DesignTools {
         KyberExchange writer = writer();
         String nsf = writableNsf(arguments);
         List<Object> elements = importElements(arguments);
+        refuseAclImportWithoutAclWrites(elements);
         String query = KyberClient.query("nsfPath", nsf);
         String title = Json.string(arguments.get("dbTitle"));
         if (title != null && !title.isBlank()) {
@@ -1103,6 +1105,20 @@ final class DesignTools {
             normalized.add(copy);
         }
         return normalized;
+    }
+
+    /** Full import can replace the ACL. That still needs {@code allowAclWrite}. */
+    private void refuseAclImportWithoutAclWrites(List<Object> elements) {
+        if (config.allowAclWrite) {
+            return;
+        }
+        for (Object item : elements) {
+            Map<String, Object> element = Json.object(item);
+            String type = Json.string(element.get("type"));
+            if (type != null && "acl".equals(AldhaniConfig.lower(type))) {
+                throw new IllegalArgumentException("acl cannot be replaced through Aldhani");
+            }
+        }
     }
 
     private String importDesignElement(Map<String, Object> arguments) {
@@ -2131,6 +2147,10 @@ final class DesignTools {
         return config.allowWrite && config.allowDatabaseDelete;
     }
 
+    boolean agentRunsEnabled() {
+        return config.allowWrite && config.allowAgentRun;
+    }
+
     Set<String> names() {
         Set<String> names = new LinkedHashSet<>(config.allowWrite ? WRITE_NAMES : READ_NAMES);
         names.addAll(DocumentTools.READ_NAMES);
@@ -2142,6 +2162,9 @@ final class DesignTools {
         }
         if (config.allowWrite && config.allowDatabaseDelete) {
             names.addAll(DATABASE_DELETE_NAMES);
+        }
+        if (config.allowWrite && config.allowAgentRun) {
+            names.addAll(DocumentTools.AGENT_NAMES);
         }
         return Set.copyOf(names);
     }
