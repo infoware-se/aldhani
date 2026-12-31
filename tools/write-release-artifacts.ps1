@@ -31,10 +31,12 @@ Set-Content -Path $shaPath -Value "$hash  infoware-aldhani-$Version.jar" -Encodi
 Add-Content -Path $shaPath -Value "" -Encoding ascii
 Write-Host "SHA-256: $hash"
 
+$serial = [guid]::NewGuid().Guid
 $bom = [ordered]@{
-  bomFormat   = "CycloneDX"
-  specVersion = "1.5"
-  version     = 1
+  bomFormat    = "CycloneDX"
+  specVersion  = "1.5"
+  serialNumber = "urn:uuid:$serial"
+  version      = 1
   metadata    = @{
     timestamp = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
     component = @{
@@ -59,6 +61,8 @@ $bom = [ordered]@{
   )
 }
 $bomOut = Join-Path $outDir "infoware-aldhani-$Version.cdx.json"
-($bom | ConvertTo-Json -Depth 8) | Set-Content -Path $bomOut -Encoding utf8
+$json = $bom | ConvertTo-Json -Depth 8
+$utf8 = New-Object System.Text.UTF8Encoding $false
+[System.IO.File]::WriteAllText($bomOut, $json + [Environment]::NewLine, $utf8)
 Write-Host "SBOM: $bomOut"
 Write-Host "SHA file: $shaPath"

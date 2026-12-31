@@ -59,6 +59,19 @@ public final class AldhaniSelfTest {
         expect(null, parsed.get("z"));
         String written = Json.write(parsed);
         expect(parsed, Json.parse(written));
+        String nested = "[".repeat(65) + "]".repeat(65);
+        try {
+            Json.parse(nested);
+            throw new AssertionError("deep JSON must be rejected");
+        } catch (IllegalArgumentException expected) {
+            expect("JSON is nested too deeply", expected.getMessage());
+        }
+        try {
+            Json.parse("1e999");
+            throw new AssertionError("non-finite JSON number must be rejected");
+        } catch (IllegalArgumentException expected) {
+            expect("Number is out of range", expected.getMessage());
+        }
     }
 
     private static void rejectsUnsafePaths() {

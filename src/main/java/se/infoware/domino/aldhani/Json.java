@@ -7,8 +7,10 @@ import java.util.Map;
 
 /** JSON reader and writer for MCP messages. Kyber bodies are carried as text. */
 final class Json {
+    private static final int MAX_DEPTH = 64;
     private final String text;
     private int index;
+    private int depth;
 
     private Json(String text) {
         this.text = text;
@@ -71,6 +73,16 @@ final class Json {
                 }
             }
             out.append('"');
+        } else if (value instanceof Double number) {
+            if (!Double.isFinite(number)) {
+                throw new IllegalArgumentException("Cannot write a non-finite number");
+            }
+            out.append(number);
+        } else if (value instanceof Float number) {
+            if (!Float.isFinite(number)) {
+                throw new IllegalArgumentException("Cannot write a non-finite number");
+            }
+            out.append(number);
         } else if (value instanceof Number || value instanceof Boolean) {
             out.append(value);
         } else if (value instanceof Map<?, ?> map) {
@@ -120,47 +132,64 @@ final class Json {
     }
 
     private Map<String, Object> object() {
-        index++;
-        Map<String, Object> map = new LinkedHashMap<>();
-        skip();
-        if (peek('}')) {
+        enter();
+        try {
             index++;
-            return map;
-        }
-        while (true) {
-            skip();
-            if (index >= text.length() || text.charAt(index) != '"') {
-                throw new IllegalArgumentException("Expected a JSON object key");
-            }
-            String key = string();
-            skip();
-            expect(':');
-            map.put(key, value());
+            Map<String, Object> map = new LinkedHashMap<>();
             skip();
             if (peek('}')) {
                 index++;
                 return map;
             }
-            expect(',');
+            while (true) {
+                skip();
+                if (index >= text.length() || text.charAt(index) != '"') {
+                    throw new IllegalArgumentException("Expected a JSON object key");
+                }
+                String key = string();
+                skip();
+                expect(':');
+                map.put(key, value());
+                skip();
+                if (peek('}')) {
+                    index++;
+                    return map;
+                }
+                expect(',');
+            }
+        } finally {
+            depth--;
         }
     }
 
     private List<Object> array() {
-        index++;
-        List<Object> list = new ArrayList<>();
-        skip();
-        if (peek(']')) {
+        enter();
+        try {
             index++;
-            return list;
-        }
-        while (true) {
-            list.add(value());
+            List<Object> list = new ArrayList<>();
             skip();
             if (peek(']')) {
                 index++;
                 return list;
             }
-            expect(',');
+            while (true) {
+                list.add(value());
+                skip();
+                if (peek(']')) {
+                    index++;
+                    return list;
+                }
+                expect(',');
+            }
+        } finally {
+            depth--;
+        }
+    }
+
+    private void enter() {
+        depth++;
+        if (depth > MAX_DEPTH) {
+            throw new IllegalArgumentException("JSON is nested too deeply");
         }
     }
 
@@ -240,9 +269,17 @@ final class Json {
         }
         String raw = text.substring(start, index);
         if (fractional) {
-            return Double.valueOf(raw);
+            double value = Double.parseDouble(raw);
+            if (!Double.isFinite(value)) {
+                throw new IllegalArgumentException("Number is out of range");
+            }
+            return value;
         }
-        return Long.valueOf(raw);
+        try {
+            return Long.valueOf(raw);
+        } catch (NumberFormatException overflow) {
+            throw new IllegalArgumentException("Number is out of range");
+        }
     }
 
     private void skip() {

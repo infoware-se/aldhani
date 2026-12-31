@@ -38,6 +38,7 @@ Comments, commit messages, and documentation are English.
 - The repository default workflow token is read-only. CI sets `contents: read`. GitHub Actions are pinned to commit SHAs.
 - Hosted `verify`, `build`, and `spotbugs` are the public merge tests. The lab host still runs live smoke against Kyber and DRAPI.
 - OpenSSF Scorecard runs on `main` and on a weekly schedule. Scorecard is not a merge gate.
+- The project holds the [OpenSSF Best Practices passing badge](https://www.bestpractices.dev/projects/19118).
 
 **Goal**
 
@@ -61,10 +62,11 @@ Comments, commit messages, and documentation are English.
 
 - CI `build` compiles the servlet, packs the plugin JAR, and runs `AldhaniSelfTest` in process. That suite does not call Domino or Kyber.
 - CI `spotbugs` fails on the same security fail-list as Kyber. CodeQL advanced setup scans `java` and `actions`.
+- CI `fuzz` runs Jazzer against `Json` parse and write from `src/fuzz`. That job is not a merge gate.
 
 **Goal**
 
-- Add a JSON fuzz target for `Json.parse` when a hosted Jazzer job is in place. That job would not be a merge gate.
+- Keep the hosted fuzz job current.
 
 ## 6. Release
 
@@ -81,4 +83,4 @@ Comments, commit messages, and documentation are English.
 
 - Keep the release attestation workflow and SBOM current.
 
-Reference: [OpenSSF Scorecard](https://scorecard.dev/)
+Reference: [OpenSSF Scorecard](https://scorecard.dev/), [OpenSSF Best Practices](https://www.bestpractices.dev/)

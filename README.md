@@ -1,7 +1,8 @@
-# Aldhani - Infoware MCP server for HCL Domino design
+# Aldhani — Infoware MCP server for HCL Domino design
 
 [![CI](https://github.com/infoware-se/aldhani/actions/workflows/ci.yml/badge.svg)](https://github.com/infoware-se/aldhani/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/infoware-se/aldhani/badge)](https://scorecard.dev/viewer/?uri=github.com/infoware-se/aldhani)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19118/badge)](https://www.bestpractices.dev/projects/19118)
 [![Release](https://img.shields.io/github/v/release/infoware-se/aldhani)](https://github.com/infoware-se/aldhani/releases/latest)
 [![License](https://img.shields.io/github/license/infoware-se/aldhani)](LICENSE)
 
@@ -9,13 +10,29 @@ An MCP server for an AI agent that creates, reads, updates, and deletes Domino d
 
 Aldhani is an MCP server for HCL Domino design. It runs as an OSGi servlet on the Domino HTTP task and answers MCP at `POST /mcp`. Every design call is a Kyber call on DRAPI. Kyber remains the API that changes design. Document calls go to DRAPI basis and setup. Writes are off unless `allowWrite` is true.
 
-Version 0.1.25. It is an Infoware Solutions Svenska AB product and is published under [Apache-2.0](LICENSE). The sandbox database is `aldhanitest.nsf`. Kyber only lists a database whose catalog category is `KyberEnabled`.
+Aldhani is an Infoware Solutions Svenska AB product, not an HCL product, and it is published under [Apache-2.0](LICENSE). The sandbox database is `aldhanitest.nsf`. Kyber only lists a database whose catalog category is `KyberEnabled`.
 
-Design API: [Kyber](https://github.com/infoware-se/kyber). Deploy: [Yavin](https://github.com/infoware-se/yavin). Releases: [jar attachments](https://github.com/infoware-se/aldhani/releases). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Public product: [PUBLIC_STANDARDS.md](PUBLIC_STANDARDS.md). Security: [SECURITY.md](SECURITY.md).
+| | |
+|--|--|
+| **Version** | 0.1.25 |
+| **MCP** | `POST /mcp` |
+| **JAR** | `infoware-aldhani-0.1.25.jar` |
+| **Design API** | [Kyber](https://github.com/infoware-se/kyber) `/api/kyber-v1` |
+| **Documents** | DRAPI basis `/api/v1` and setup `/api/setup-v1` |
+| **NSF gate** | `allowedNsf` (optional `writeNsf`) |
+| **Source** | https://github.com/infoware-se/aldhani |
+| **Deploy** | [Yavin](https://github.com/infoware-se/yavin) |
+| **Contributing** | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| **Coding standards** | [CODING_STANDARDS.md](CODING_STANDARDS.md) |
+| **Public product** | [PUBLIC_STANDARDS.md](PUBLIC_STANDARDS.md) |
+| **Security** | [SECURITY.md](SECURITY.md) |
+| **Releases** | [jar attachments](https://github.com/infoware-se/aldhani/releases) |
+
+Version 0.1.25.
 
 ## Language
 
-Comments, commit messages, and documentation are written in English. Public product rules are in [PUBLIC_STANDARDS.md](PUBLIC_STANDARDS.md).
+Comments, commit messages, and documentation are written in English. Coding rules are in [CODING_STANDARDS.md](CODING_STANDARDS.md). Public product rules are in [PUBLIC_STANDARDS.md](PUBLIC_STANDARDS.md).
 
 ## Purpose
 
@@ -133,7 +150,7 @@ DRAPI's data port can stay unpublished. Aldhani calls it from the same machine. 
 
 The build compiles the servlet, runs `AldhaniSelfTest` in process, and writes `target\infoware-aldhani-0.1.25.jar`. That jar is the OSGi plugin. `feature.xml` is packed inside it for `install.ps1`. The self-test does not call Domino or Kyber.
 
-CI also runs `.\tools\check-version-sync.ps1` and `.\tools\run-spotbugs.ps1`. Hosted CI sets `ALDHANI_SERVLET_JAR` with `.\tools\download-servlet-api.ps1`.
+CI also runs `.\tools\check-version-sync.ps1`, `.\tools\run-spotbugs.ps1`, and `.\tools\run-fuzz.ps1`. Hosted CI sets `ALDHANI_SERVLET_JAR` with `.\tools\download-servlet-api.ps1`.
 
 `target\` is gitignored.
 

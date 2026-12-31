@@ -1,4 +1,5 @@
 target/
+target-fuzz/
 deps/
 tools/.cache/
 aldhani.json
