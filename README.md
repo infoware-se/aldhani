@@ -14,9 +14,9 @@ Aldhani is an Infoware Solutions Svenska AB product, not an HCL product, and it 
 
 | | |
 |--|--|
-| **Version** | 0.1.25 |
+| **Version** | 0.1.26 |
 | **MCP** | `POST /mcp` |
-| **JAR** | `infoware-aldhani-0.1.25.jar` |
+| **JAR** | `infoware-aldhani-0.1.26.jar` |
 | **Design API** | [Kyber](https://github.com/infoware-se/kyber) `/api/kyber-v1` |
 | **Documents** | DRAPI basis `/api/v1` and setup `/api/setup-v1` |
 | **NSF gate** | `allowedNsf` (optional `writeNsf`) |
@@ -28,7 +28,7 @@ Aldhani is an Infoware Solutions Svenska AB product, not an HCL product, and it 
 | **Security** | [SECURITY.md](SECURITY.md) |
 | **Releases** | [jar attachments](https://github.com/infoware-se/aldhani/releases) |
 
-Version 0.1.25.
+Version 0.1.26.
 
 ## Language
 
@@ -110,6 +110,8 @@ Prompts exist but many MCP hosts barely surface them. Session default `nsfPath`,
 
 ### Shipped
 
+Shipped in 0.1.26. JSON parse rejects bad unicode escapes and incomplete numbers. Access JWTs must match this host's `iss` and `aud`, stay unexpired, and already be valid. `POST /mcp` requires `Content-Type: application/json` and returns 413 for an oversized body. Lab builds pick the current Domino servlet jar.
+
 Shipped in 0.1.25. Inventory fills missing UNIDs, reads `launchsettings`, compares design by DXL, and recovers skipped stylesheets and shared columns. `create_database` can create a new path-safe NSF. `delete_database` needs `allowDatabaseDelete`. `import_design` writes a full export. `replace_acl` needs `allowAclWrite`. DRAPI document tools cover documents, formula, attachments, rich text, and bulk create/update/delete/folder. `run_agent` needs `allowAgentRun`.
 
 Shipped in 0.1.24. Authorize HTML parks OAuth params server-side (ticket only); redirect Location uses canonical/registered URI rebuilt from trusted values.
@@ -148,7 +150,7 @@ DRAPI's data port can stay unpublished. Aldhani calls it from the same machine. 
 .\build.ps1
 ```
 
-The build compiles the servlet, runs `AldhaniSelfTest` in process, and writes `target\infoware-aldhani-0.1.25.jar`. That jar is the OSGi plugin. `feature.xml` is packed inside it for `install.ps1`. The self-test does not call Domino or Kyber. `build.ps1` and `smoke.ps1` use `ALDHANI_SERVLET_JAR` when it is set; otherwise they pick the newest Domino `com.ibm.pvc.servlet_*.jar`.
+The build compiles the servlet, runs `AldhaniSelfTest` in process, and writes `target\infoware-aldhani-0.1.26.jar`. That jar is the OSGi plugin. `feature.xml` is packed inside it for `install.ps1`. The self-test does not call Domino or Kyber. `build.ps1` and `smoke.ps1` use `ALDHANI_SERVLET_JAR` when it is set; otherwise they pick the newest Domino `com.ibm.pvc.servlet_*.jar`.
 
 CI also runs `.\tools\check-version-sync.ps1`, `.\tools\run-spotbugs.ps1`, and `.\tools\run-fuzz.ps1`. Hosted CI sets `ALDHANI_SERVLET_JAR` with `.\tools\download-servlet-api.ps1`.
 
@@ -158,8 +160,8 @@ CI also runs `.\tools\check-version-sync.ps1`, `.\tools\run-spotbugs.ps1`, and `
 
 The HTTP task loads the feature only when it is listed in `platform.xml`. The applications site on Domino uses the `USER-EXCLUDE` policy, and Equinox reads the feature as a directory, so copying a jar into `plugins` is not enough. `install.ps1` does three things:
 
-- copies the plugin to `plugins\se.infoware.domino.aldhani_0.1.25.jar`
-- unpacks `feature.xml` to `features\se.infoware.domino.aldhani.feature_0.1.25\`
+- copies the plugin to `plugins\se.infoware.domino.aldhani_0.1.26.jar`
+- unpacks `feature.xml` to `features\se.infoware.domino.aldhani.feature_0.1.26\`
 - adds the feature under the applications site in `domino\workspace\.config\org.eclipse.update\platform.xml`
 
 Stop HTTP first. On shutdown the HTTP task rewrites `platform.xml` from memory, so an edit made while HTTP is running is lost. `tell http restart` does not reload this configuration.

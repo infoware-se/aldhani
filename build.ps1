@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$version = "0.1.25"
+$version = "0.1.26"
 $servlet = [string](& (Join-Path $root "tools\resolve-servlet-jar.ps1") | Select-Object -Last 1)
 $javac = "C:\Domino\jvm\bin\javac.exe"
 $jar = "C:\Domino\jvm\bin\jar.exe"
